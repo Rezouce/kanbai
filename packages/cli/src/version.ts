@@ -1,0 +1,39 @@
+// Only Node imports and erasable types: scripts/release-check.js and scripts/smoke.js load this
+// file with Node's type stripping, so the release rule is this one, without a build.
+import { readFileSync } from 'node:fs';
+
+export type ReleaseVersion = readonly [number, number, number];
+
+/** The version of the `kanbai` package, from its package.json (one level above src/ and dist/). */
+export function readVersion(): string {
+  const manifest = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ) as { version?: unknown };
+  if (typeof manifest.version !== 'string') {
+    throw new Error('packages/cli/package.json has no version.');
+  }
+  return manifest.version;
+}
+
+/**
+ * `1.2.3` or `v1.2.3`, each number exact in JavaScript. Anything else, a pre-release
+ * (`0.2.0-beta.1`) included, is not compared by `kanbai serve`, and not released.
+ */
+export function parseReleaseVersion(text: string): ReleaseVersion | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(text.trim());
+  if (match === null) return null;
+  const version = [Number(match[1]), Number(match[2]), Number(match[3])] as const;
+  return version.every((part) => Number.isSafeInteger(part)) ? version : null;
+}
+
+/** Why `tag` cannot publish the package `version`, or null when it can. */
+export function tagRefusal(tag: string, version: string): string | null {
+  const parsed = parseReleaseVersion(version);
+  if (parsed === null || parsed.join('.') !== version) {
+    return `The package version ${version} is not x.y.z: only stable versions are released.`;
+  }
+  if (tag !== `v${version}`) {
+    return `The tag ${tag} is not v${version}, the version of packages/cli/package.json.`;
+  }
+  return null;
+}

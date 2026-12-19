@@ -1,15 +1,4 @@
-import { readFileSync } from 'node:fs';
-
-/** Version of the `kanbai` package, read from its package.json (one level above src/ and dist/). */
-export function readVersion(): string {
-  const manifest = JSON.parse(
-    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-  ) as {
-    version: string;
-  };
-  return manifest.version;
-}
-
+export { parseReleaseVersion, readVersion, tagRefusal } from './version.js';
 export { readAgentGuide } from './agent-guide.js';
 export { EXIT_CODES, UsageError, type ExitCode } from './errors.js';
 export { parseDodFile } from './inputs.js';
@@ -51,4 +40,3 @@ export {
   type ServeRuntime,
 } from './serve.js';
 export { createServicesFromEnv, type CliServices } from './services.js';
-export { parseReleaseVersion } from './update-check.js';

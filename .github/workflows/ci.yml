@@ -26,16 +26,16 @@ jobs:
         with:
           node-version: 24
 
+      - name: Check the release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/release-check.js check "$GITHUB_REF_NAME"
+
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-
-      - name: Check the release tag
-        if: startsWith(github.ref, 'refs/tags/')
-        run: node scripts/release-check.js check "$GITHUB_REF_NAME"
 
       - run: pnpm smoke
         env:

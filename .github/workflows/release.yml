@@ -12,34 +12,32 @@ jobs:
   checks:
     uses: ./.github/workflows/ci.yml
 
-  # The only job that can write, and it runs no code of the repository.
+  # The only job that can write. Its actions are pinned to a commit and never see the token,
+  # which only the publish step gets; that step installs nothing.
   publish:
     needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/publish-release.js
+            packages/cli/src/version.ts
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: release
-          path: release
+          path: ${{ runner.temp }}/release
 
-      # A draft is never the latest release: it goes public only once its package is uploaded,
-      # so neither the README's link nor the update notice points at a missing file.
-      - run: >-
-          gh release create "$GITHUB_REF_NAME" release/kanbai.tgz --draft --verify-tag
-          --title "$GITHUB_REF_NAME" --generate-notes
-
-      - name: Check that kanbai.tgz is uploaded
-        run: |
-          state=$(gh release view "$GITHUB_REF_NAME" --json assets \
-            --jq '.assets[] | select(.name == "kanbai.tgz") | .state')
-          if [ "$state" != "uploaded" ]; then
-            echo "::error::kanbai.tgz is not uploaded (state: ${state:-missing}); the release stays a draft."
-            exit 1
-          fi
-
-      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+      - run: node scripts/publish-release.js "$GITHUB_REF_NAME" "$RUNNER_TEMP/release/kanbai.tgz" "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

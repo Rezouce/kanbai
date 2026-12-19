@@ -4,12 +4,12 @@ import * as forges from './index.js';
 describe('@kanbai/forges', () => {
   it('exports only what the other packages use', () => {
     expect(Object.keys(forges).sort()).toEqual([
-      'GITHUB_API_VERSION',
       'InvalidRepoUrlError',
       'TokenError',
       'createForgeProvider',
       'createServices',
       'describeError',
+      'fetchLatestRelease',
       'normalizeHost',
       'parseRepoUrl',
       'redactSecrets',

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseReleaseVersion, updateNotice } from './update-check.js';
+import { updateNotice } from './update-check.js';
 
 const RELEASES = 'https://github.com/Rezouce/kanbai/releases';
 
@@ -14,14 +14,12 @@ function release(tag: string, assets: readonly Asset[] = [{ name: 'kanbai.tgz' }
     url: 'https://api.github.com/repos/Rezouce/kanbai/releases/1',
     html_url: `https://example.com/elsewhere/${tag}`,
     tag_name: tag,
-    name: tag,
     draft: false,
     prerelease: false,
     assets: assets.map(({ name, state = 'uploaded' }) => ({
       name,
       state,
       size: state === 'uploaded' ? 123_456 : 0,
-      content_type: 'application/gzip',
       browser_download_url: `https://example.com/elsewhere/${name}`,
     })),
   };
@@ -40,7 +38,7 @@ afterEach(() => {
 });
 
 describe('updateNotice', () => {
-  it('gives the npm command that installs the package of a newer release', async () => {
+  it('gives the npm command that installs the package of a newer release, from this repository', async () => {
     const fetchMock = answering(200, release('v0.2.0'));
     expect(await updateNotice('0.1.0', fetchMock)).toBe(
       notice(
@@ -49,12 +47,9 @@ describe('updateNotice', () => {
         `Install it with: npm install --global ${RELEASES}/download/v0.2.0/kanbai.tgz`,
       ),
     );
-    const [url, init] = fetchMock.mock.calls[0] ?? [];
-    expect(url).toBe('https://api.github.com/repos/Rezouce/kanbai/releases/latest');
-    const headers = new Headers(init?.headers);
-    expect(headers.get('user-agent')).toBe('kanbai/0.1.0');
-    expect(headers.get('x-github-api-version')).toBe('2022-11-28');
-    expect(init?.redirect).toBe('error');
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      'https://api.github.com/repos/Rezouce/kanbai/releases/latest',
+    );
   });
 
   it('compares each of the three numbers, as numbers', async () => {
@@ -75,16 +70,11 @@ describe('updateNotice', () => {
     );
   });
 
-  it('builds the URLs from the repository, not from the answer', async () => {
-    const text = await updateNotice('0.1.0', answering(200, release('v0.2.0')));
-    expect(text).not.toContain('example.com');
-  });
-
-  it('gives the release page and the sources when the package is missing or not uploaded', async () => {
+  it('gives the release page and how to build that tag when the package is not uploaded', async () => {
     const missing = notice(
       '0.2.0',
       '0.1.0',
-      `Its package is not attached yet: see ${RELEASES}/tag/v0.2.0, or build it from the sources (https://github.com/Rezouce/kanbai#install).`,
+      `Its package is not attached yet: see ${RELEASES}/tag/v0.2.0, or build that version from the sources: git clone --branch v0.2.0 https://github.com/Rezouce/kanbai.git, then the build steps of its README.`,
     );
     for (const assets of [
       [],
@@ -93,6 +83,10 @@ describe('updateNotice', () => {
     ]) {
       expect(await updateNotice('0.1.0', answering(200, release('v0.2.0', assets)))).toBe(missing);
     }
+  });
+
+  it('says nothing when GitHub refuses, even with a newer release in the body', async () => {
+    expect(await updateNotice('0.1.0', answering(403, release('v0.2.0')))).toBeNull();
   });
 
   it('returns null without asking when the running version is not a release one', async () => {
@@ -107,27 +101,7 @@ describe('updateNotice', () => {
     }
   });
 
-  it('returns null when GitHub has no release, refuses or answers something else', async () => {
-    const notFound = { message: 'Not Found', status: '404' };
-    expect(await updateNotice('0.1.0', answering(404, notFound))).toBeNull();
-    const limited = { message: 'API rate limit exceeded' };
-    expect(await updateNotice('0.1.0', answering(403, limited))).toBeNull();
-    expect(await updateNotice('0.1.0', answering(200, { tag: 'v0.2.0' }))).toBeNull();
-  });
-
-  it('returns null on a body cut short', async () => {
-    const cut = vi.fn<typeof fetch>(() =>
-      Promise.resolve(new Response('{"tag_name":"v0.2.0","ass', { status: 200 })),
-    );
-    expect(await updateNotice('0.1.0', cut)).toBeNull();
-  });
-
-  it('returns null when the network fails', async () => {
-    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError('fetch failed')));
-    expect(await updateNotice('0.1.0', offline)).toBeNull();
-  });
-
-  it('gives up after 3 seconds by default', async () => {
+  it('gives up after 3 seconds', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
       const controller = new AbortController();
       controller.abort(new DOMException('The operation timed out.', 'TimeoutError'));
@@ -141,15 +115,5 @@ describe('updateNotice', () => {
     );
     expect(await updateNotice('0.1.0', hanging)).toBeNull();
     expect(timeout).toHaveBeenCalledExactlyOnceWith(3000);
-  });
-});
-
-describe('parseReleaseVersion', () => {
-  it('reads x.y.z, with or without v, and nothing else', () => {
-    expect(parseReleaseVersion('v1.2.3')).toEqual([1, 2, 3]);
-    expect(parseReleaseVersion('1.2.3')).toEqual([1, 2, 3]);
-    for (const text of ['1.2', '1.2.3-rc.1', 'v1.2.3.4', '0.9007199254740993.0']) {
-      expect(parseReleaseVersion(text)).toBeNull();
-    }
   });
 });

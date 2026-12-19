@@ -206,36 +206,47 @@ Implemented in `packages/server/src/`:
   (`deps.onlyImport`, `deps.onlyBundle`). `publishConfig.exports` drops the `@kanbai/source`
   condition from the published manifest.
 - `pnpm smoke` (`scripts/smoke.js`, after `pnpm build`, also run by CI): runs
-  `scripts/release-check.js` on the package's own tag and on a wrong one, checks the version
-  rule, packs `kanbai` as `kanbai.tgz`, installs it with `npm install --global` into a temporary
+  `scripts/release-check.js` on the package's own tag (when its version is stable) and on a
+  wrong one, and `scripts/publish-release.js` against a fake `gh` (`KANBAI_GH`): a new release,
+  a re-run on its draft while a newer release exists, a moved tag and a failed upload. Then it
+  packs `kanbai` as `kanbai.tgz`, installs it with `npm install --global` into a temporary
   prefix, checks that it ships `LICENSE` and `dist/web/THIRD-PARTY-LICENSES.md`, runs
   `kanbai --version` and `kanbai help agents`, then `kanbai serve --no-open` on a free port with
   `KANBAI_FORGE=fake`, fetches `/`, a script of the web app and `/api/health`, and stops it.
   Last, it runs `kanbai serve` on the real forge with an empty configuration and GitHub's answer
-  replaced by a preloaded module (`NODE_OPTIONS=--import`), and waits for the update notice. It
-  needs the npm registry, for the dependencies. With `KANBAI_RELEASE_DIR`, it copies the tested
-  `kanbai.tgz` there.
+  (a newer major version) replaced by a preloaded module (`NODE_OPTIONS=--import`), and waits
+  for the update notice. pnpm and npm run as Node and their JavaScript entry, with no shell. It
+  needs the npm registry, for the dependencies. With `KANBAI_RELEASE_DIR`, it copies the
+  `kanbai.tgz` that passed every check there.
+- Versions (`packages/cli/src/version.ts`): `readVersion`, `parseReleaseVersion` (`x.y.z`) and
+  `tagRefusal`. It imports only Node and uses erasable types, so the release scripts import the
+  `.ts` file directly (Node type stripping), with no build.
 - Releases (`.github/workflows/release.yml`): set the version in `packages/cli/package.json`,
   merge it, then push the tag `v<version>` on that commit. Only stable versions are released:
-  the version must be one `kanbai serve` compares (`x.y.z`, `parseReleaseVersion`; a pre-release
-  would otherwise become the latest release) and the tag `v<version>`
-  (`scripts/release-check.js`). The workflow calls the CI workflow (`workflow_call`), whose
-  token is read-only: on a tag it checks the tag, and keeps the `kanbai.tgz` that `pnpm smoke`
-  tested as an artifact (30 days, as long as a failed job can be re-run). Only the `publish` job
-  may write, and it runs no code of the repository: it creates the release as a draft with
-  `kanbai.tgz` and generated notes, checks that the file is uploaded, then publishes it. A draft
-  is never the latest release, so `releases/latest/download/kanbai.tgz` (the README's install
-  command) never points at a release without its package.
-- Update check (`packages/cli/src/update-check.ts`): on the real forge and without `--json`,
-  once the server listens and its URL is printed, `kanbai serve` asks
+  the version must be one `kanbai serve` compares (`x.y.z`; a pre-release would otherwise become
+  the latest release) and the tag `v<version>` (`scripts/release-check.js`). The workflow calls
+  the CI workflow (`workflow_call`), whose token is read-only: on a tag it checks the tag first,
+  and keeps the `kanbai.tgz` that `pnpm smoke` tested as an artifact (30 days, as long as a
+  failed job can be re-run). Only the `publish` job may write. It checks out two files
+  (`scripts/publish-release.js`, `packages/cli/src/version.ts`), installs nothing, uses actions
+  pinned to a commit, and gives `GH_TOKEN` to its last step only. `publish-release.js` refuses a
+  tag that no longer points to the tested commit (suggested: protect `v*` tags with a ruleset),
+  creates the release as a draft with `kanbai.tgz` and generated notes (a re-run reuses its
+  draft), checks that the file is uploaded, then publishes it, marked "Latest" only when it is
+  newer than every published release. A draft is never the latest release, so
+  `releases/latest/download/kanbai.tgz` (the README's install command) never points at a
+  release without its package.
+- Update check (`packages/cli/src/update-check.ts`, the request in
+  `packages/forges/src/github/latest-release.ts`): on the real forge and without `--json`, once
+  the server listens and its URL is printed, `kanbai serve` asks
   `GET https://api.github.com/repos/Rezouce/kanbai/releases/latest` in the background, with no
   token and no redirect followed. When that release is newer than the running version, it prints
   on stderr the release and `npm install --global` with the URL of its `kanbai.tgz`, or, when
-  that file is not uploaded, the release page and the build from the sources. It reads only the
-  tag and the file names and states, and builds the URLs from the repository and the tag as
-  GitHub gives it. It waits 3 seconds at most and stays silent on any failure (network,
-  redirect, rate limit, no release). Drafts and pre-releases are never the latest release; a
-  version that is not `x.y.z` is not compared.
+  that file is not uploaded, the release page and how to build that tag from the sources. It
+  reads only the tag and the file names and states, and builds the URLs from the repository and
+  the tag as GitHub gives it. It waits 3 seconds at most and stays silent on any failure
+  (network, redirect, rate limit, no release). Drafts and pre-releases are never the latest
+  release; a version that is not `x.y.z` is not compared.
 - `scripts/bench/` (after `pnpm build`, never run by CI) times the cold load of the task screens:
   `task-reads.js` makes, with fresh services each run, the forge calls the backlog, the Kanban and
   the task detail make when they open, the rules read through the cached repository list (not the

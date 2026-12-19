@@ -11,6 +11,7 @@ import { registerTaskCommands } from './task-commands.js';
 import { registerTaskReadCommands } from './task-read-commands.js';
 import { finishHint } from './text.js';
 import { updateNotice } from './update-check.js';
+import { readVersion } from './version.js';
 
 export type { CliRuntime, CommandContext, JsonOption } from './command-context.js';
 
@@ -128,7 +129,7 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
  * through `exitOverride`); `runCli` maps them to exit codes.
  */ export function createProgram(
   runtime: CliRuntime,
-  version = '0.0.0',
+  version = readVersion(),
   mode: JsonMode = { json: false },
 ): Command {
   const context = createCommandContext(runtime);
@@ -183,7 +184,11 @@ Press Ctrl+C to stop.
       // an error document.
       if (services.mode === 'real' && options.json !== true) {
         void updateNotice(version, runtime.fetch).then((notice) => {
-          if (notice !== null) runtime.stderr(notice);
+          try {
+            if (notice !== null) runtime.stderr(notice);
+          } catch {
+            // stderr closed since (a caller that stopped): the notice is dropped.
+          }
         });
       }
     });

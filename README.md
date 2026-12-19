@@ -77,8 +77,9 @@ kanbai --version
 
 If the download fails (no release published yet), build it from the sources as shown below.
 
-`kanbai serve` tells you when a newer release is out, with the command that installs its package,
-or the release page and these build steps when the package is not attached.
+On GitHub and GitLab (not with `KANBAI_FORGE=fake`, nor with `--json`), `kanbai serve` tells you
+when a newer release is out, with the command that installs its package, or the release page and
+how to build that version when the package is not attached.
 
 To run the code of the default branch instead, build it from this repository. This also needs
 Corepack (`corepack enable`; on Node 25 and later, run `npm install --global corepack` first):

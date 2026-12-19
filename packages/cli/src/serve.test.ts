@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createServicesFromEnv,
   DEFAULT_PORT,
+  readVersion,
   parsePort,
   runCli,
   type CliErrorOutput,
@@ -45,7 +46,7 @@ interface Run {
 async function run(
   argv: string[],
   serveRuntime: CliRuntime['serve'] = {},
-  cliRuntime: Pick<CliRuntime, 'serverServices' | 'fetch'> = {},
+  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'fetch' | 'stderr'>> = {},
   version?: string,
 ): Promise<Run & { server: RunningServer | undefined }> {
   const running = start(argv, serveRuntime, cliRuntime, version);
@@ -57,18 +58,28 @@ async function run(
 function start(
   argv: string[],
   serveRuntime: CliRuntime['serve'] = {},
-  cliRuntime: Pick<CliRuntime, 'serverServices' | 'fetch'> = {},
+  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'fetch' | 'stderr'>> = {},
   version?: string,
 ) {
   let stdout = '';
   let stderr = '';
+  /** Every write, in order: `out:` or `err:`, then the text. */
+  const writes: string[] = [];
   let server: RunningServer | undefined;
   const code = runCli(
     ['serve', ...argv],
     {
       ...cliRuntime,
-      stdout: (text) => (stdout += text),
-      stderr: (text) => (stderr += text),
+      stdout: (text) => {
+        stdout += text;
+        writes.push(`out:${text}`);
+      },
+      stderr:
+        cliRuntime.stderr ??
+        ((text) => {
+          stderr += text;
+          writes.push(`err:${text}`);
+        }),
       env,
       cwd: dir,
       serve: {
@@ -83,7 +94,13 @@ function start(
     },
     version,
   );
-  return { code, stdout: () => stdout, stderr: () => stderr, server: () => server };
+  return {
+    code,
+    stdout: () => stdout,
+    stderr: () => stderr,
+    writes: () => writes,
+    server: () => server,
+  };
 }
 
 /** Listens on a free port of 127.0.0.1, so `kanbai serve` finds it in use. */
@@ -211,12 +228,46 @@ describe('kanbai serve update check', () => {
       '0.1.0',
     );
     expect(await result.code).toBe(0);
-    expect(result.stdout()).toBe(
-      `KanbAI is running on ${String(result.server()?.url)}\nPress Ctrl+C to stop.\n`,
+    await vi.waitFor(() => expect(result.writes()).toHaveLength(2));
+    const [url, update] = result.writes();
+    expect(url).toBe(
+      `out:KanbAI is running on ${String(result.server()?.url)}\nPress Ctrl+C to stop.\n`,
     );
-    await vi.waitFor(() => expect(result.stderr()).toContain(INSTALL));
-    expect(result.stderr()).toContain('0.2.0 (you have 0.1.0)');
+    expect(update).toMatch(
+      /^err:A new version of KanbAI is available: 0\.2\.0 \(you have 0\.1\.0\)\./,
+    );
+    expect(update).toContain(INSTALL);
     expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('compares with the package version when the caller gives none', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json({ ...RELEASE, tag_name: `v${readVersion()}` })),
+    );
+    const result = await run(
+      ['--port', '0', '--no-open'],
+      {},
+      { serverServices: fakeServicesInRealMode, fetch: fetchMock },
+    );
+    expect(result.code).toBe(0);
+    await settled();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(result.stderr).toBe('');
+  });
+
+  it('drops the notice when stderr fails by the time GitHub answers', async () => {
+    const stderr = vi.fn(() => {
+      throw new Error('write after end');
+    });
+    const result = await run(
+      ['--port', '0', '--no-open'],
+      {},
+      { serverServices: fakeServicesInRealMode, fetch: latest(), stderr },
+      '0.1.0',
+    );
+    expect(result.code).toBe(0);
+    await vi.waitFor(() => expect(stderr).toHaveBeenCalledOnce());
+    await settled();
   });
 
   it('asks with the global fetch when none is given', async () => {

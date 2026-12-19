@@ -60,10 +60,10 @@ export interface GitHubClientOptions {
   /** `github.com`, or the host of a GitHub Enterprise Server. */
   readonly host: string;
   /**
-   * The token, or a function that returns it (such as a `TokenProvider` bound to the host).
-   * Read before every request, so a token provider can refresh it.
+   * Returns the token (such as a `TokenProvider` bound to the host). Called before every
+   * request, so a token provider can refresh it.
    */
-  readonly token: string | (() => Promise<string>);
+  readonly token: () => Promise<string>;
   /** Defaults to the global `fetch`. */
   readonly fetch?: FetchLike;
   /** Retries of transient errors (rate limits, 502, 503). Defaults to 3 attempts. */
@@ -90,12 +90,11 @@ const DUE_ON_TIME = 'T12:00:00Z';
 export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
   const host = normalizeHost(options.host);
   const endpoints = resolveHost('github', host);
-  const { token } = options;
   const http = new GitHubHttp({
     host,
     restBaseUrl: endpoints.restBaseUrl,
     graphqlUrl: endpoints.graphqlUrl,
-    token: typeof token === 'string' ? () => Promise.resolve(token) : token,
+    token: options.token,
     fetch: options.fetch ?? ((input, init) => fetch(input, init)),
     ...(options.retry === undefined ? {} : { retry: options.retry }),
   });

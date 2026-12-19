@@ -20,7 +20,7 @@ export function githubForgeWith(extra: readonly Interaction[] = []) {
   const waits: number[] = [];
   const client = createGitHubClient({
     host: 'github.com',
-    token: TEST_TOKEN,
+    token: () => Promise.resolve(TEST_TOKEN),
     fetch: mock.fetch,
     retry: { sleep: instantSleep(waits) },
   });

@@ -80,7 +80,7 @@ function forge(route: (request: RoutedRequest) => object | Response | undefined)
   });
   const client = createGitHubClient({
     host: 'github.com',
-    token: 'ghp_test',
+    token: () => Promise.resolve('ghp_test'),
     fetch: mock.fetch,
     retry: { sleep: instantSleep([]) },
   });

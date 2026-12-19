@@ -82,7 +82,11 @@ describe('GitHub adapter requests', () => {
       })),
       'https://ghe.example.com',
     );
-    const client = createGitHubClient({ host: 'GHE.example.com/', token: 't', fetch: mock.fetch });
+    const client = createGitHubClient({
+      host: 'GHE.example.com/',
+      token: () => Promise.resolve('t'),
+      fetch: mock.fetch,
+    });
     expect(client.host).toBe('ghe.example.com');
     await client.getCurrentUser();
     await client.listLabelEvents(REPO, 2);
@@ -361,7 +365,7 @@ describe('GitHub adapter errors', () => {
   it('maps a network failure to ForgeError without status', async () => {
     const client = createGitHubClient({
       host: 'github.com',
-      token: TEST_TOKEN,
+      token: () => Promise.resolve(TEST_TOKEN),
       fetch: () => Promise.reject(new TypeError('fetch failed')),
     });
     const error = await rejection(client.getCurrentUser());
@@ -562,7 +566,7 @@ describe('GitHub adapter milestones', () => {
     ]);
     const client = createGitHubClient({
       host: 'github.com',
-      token: TEST_TOKEN,
+      token: () => Promise.resolve(TEST_TOKEN),
       fetch: (input, init) => {
         if (input.includes('/milestones?')) {
           loads += 1;

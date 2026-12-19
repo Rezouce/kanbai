@@ -10,6 +10,7 @@ import {
 } from 'vue';
 import { RouterLink, useRouter, type LocationQueryRaw } from 'vue-router';
 import { ApiError } from '../api.js';
+import BacklogEmptyState from '../components/backlog/BacklogEmptyState.vue';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
 import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
@@ -38,15 +39,14 @@ import { useListedTasks } from '../components/backlog/useListedTasks.js';
 import { repoHostPath, type FollowedRepository } from '../components/repositories/repositories.js';
 import SprintPlanningRefusedNotice from '../components/sprint/SprintPlanningRefusedNotice.vue';
 import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
+import SprintStartConfirmDialog from '../components/sprint/SprintStartConfirmDialog.vue';
 import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
 import { sprintTitle } from '../components/sprint/sprint.js';
 import { useSprintStart } from '../components/sprint/useSprintStart.js';
 import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
 import { taskPath } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
-import AppDialog from '../components/ui/AppDialog.vue';
 import AppLinkButton from '../components/ui/AppLinkButton.vue';
-import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import WarningList from '../components/ui/WarningList.vue';
 import { useApi } from '../composables/useApi.js';
@@ -504,63 +504,15 @@ function clearFilters(): void {
         >
           Loading…
         </p>
-        <template v-else-if="listed !== null && listed.items.length === 0">
-          <EmptyState
-            v-if="listed.hidden > 0"
-            :title="
-              hasFilters(filters)
-                ? `Every task that matches the filters is in ${hidableSprint}`
-                : `Every open task is in ${hidableSprint}`
-            "
-            icon="sprints"
-            data-testid="backlog-empty"
-          >
-            <template #description>
-              <p class="m-0">The tasks of the active sprint are hidden.</p>
-            </template>
-            <AppButton data-testid="backlog-empty-show-sprint" @click="showSprintTasks"
-              >Show them</AppButton
-            >
-          </EmptyState>
-          <EmptyState
-            v-else-if="hasFilters(filters)"
-            title="No task matches the filters"
-            icon="backlog"
-            data-testid="backlog-empty"
-          >
-            <template #description>
-              <p class="m-0">Change or clear the filters to see more tasks.</p>
-            </template>
-            <AppButton data-testid="backlog-empty-clear" @click="clearFilters"
-              >Clear filters</AppButton
-            >
-          </EmptyState>
-          <EmptyState
-            v-else-if="repos.length === 0"
-            title="No repository followed"
-            icon="projects"
-            data-testid="backlog-empty"
-          >
-            <template #description>
-              <p class="m-0">
-                The backlog lists the open issues of the repositories KanbAI follows.
-              </p>
-            </template>
-            <RouterLink to="/repositories" class="text-[13px] font-semibold text-accent-text"
-              >Follow a repository</RouterLink
-            >
-          </EmptyState>
-          <EmptyState
-            v-else
-            title="The backlog is empty"
-            icon="backlog"
-            data-testid="backlog-empty"
-          >
-            <template #description>
-              <p class="m-0">No open issue in the followed repositories.</p>
-            </template>
-          </EmptyState>
-        </template>
+        <BacklogEmptyState
+          v-else-if="listed !== null && listed.items.length === 0"
+          :hidden="listed.hidden"
+          :sprint-name="hidableSprint"
+          :filtered="hasFilters(filters)"
+          :no-repository="repos.length === 0"
+          @show-sprint="showSprintTasks"
+          @clear-filters="clearFilters"
+        />
         <ul
           v-else-if="listed !== null"
           ref="listElement"
@@ -629,44 +581,6 @@ function clearFilters(): void {
       @created="onCreated"
     />
 
-    <AppDialog
-      :open="sprint.confirming.value !== null"
-      :title="`Start ${sprint.preview.value ? sprintTitle(sprint.preview.value.sprint, sprint.preview.value.team) : 'the sprint'} anyway?`"
-      :dismissible="!sprint.starting.value"
-      @close="sprint.closeConfirm"
-    >
-      <p class="m-0 text-[13px] text-text-secondary">
-        The selection needs a confirmation before the sprint starts:
-      </p>
-      <ul class="m-0 flex flex-col gap-1.5 pl-5 text-[13px]" data-testid="confirm-warnings">
-        <li
-          v-for="warning in sprint.confirming.value ?? []"
-          :key="warning.code"
-          data-testid="confirm-warning"
-          :data-code="warning.code"
-        >
-          {{ warning.message }}
-          <template v-if="sprint.warningTasks(warning).length > 0">
-            ({{ sprint.warningTasks(warning).join(', ') }})</template
-          >
-        </li>
-      </ul>
-      <ErrorBanner v-if="sprint.startError.value" :error="sprint.startError.value" />
-      <template #actions>
-        <AppButton
-          :disabled="sprint.starting.value"
-          data-testid="confirm-start-cancel"
-          @click="sprint.closeConfirm"
-          >Cancel</AppButton
-        >
-        <AppButton
-          variant="primary"
-          :disabled="sprint.starting.value"
-          data-testid="confirm-start"
-          @click="sprint.start(sprint.confirming.value ?? [])"
-          >Start the sprint</AppButton
-        >
-      </template>
-    </AppDialog>
+    <SprintStartConfirmDialog :sprint="sprint" />
   </div>
 </template>

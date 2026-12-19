@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import { repoKey, type FollowedRepository } from '../components/repositories/repositories.js';
+import {
+  repoHostPath,
+  repoKey,
+  type FollowedRepository,
+} from '../components/repositories/repositories.js';
 import TaskActions from '../components/task/TaskActions.vue';
 import TaskChangeRequests from '../components/task/TaskChangeRequests.vue';
 import TaskCommentBox from '../components/task/TaskCommentBox.vue';
@@ -62,11 +66,7 @@ const refText = computed(() => {
 const rules = computed(() => {
   const current = task.value;
   if (current === null) return null;
-  const entry = followed.value.find(
-    (item) =>
-      item.repo.host.toLowerCase() === current.repo.host.toLowerCase() &&
-      item.repo.path.toLowerCase() === current.repo.path.toLowerCase(),
-  );
+  const entry = followed.value.find((item) => repoKey(item.repo) === repoKey(current.repo));
   return entry?.rules.status === 'ok' ? entry.rules.rules : null;
 });
 const types = computed(() => (rules.value === null ? [] : Object.keys(rules.value.types)));
@@ -97,7 +97,7 @@ async function load(): Promise<void> {
   if (others.length > 0) {
     problem.value = {
       title: 'Ambiguous reference',
-      message: `${parsed.repo} names several followed repositories: ${matches.map(repoKey).join(', ')}. Prefix the reference with its host.`,
+      message: `${parsed.repo} names several followed repositories: ${matches.map(repoHostPath).join(', ')}. Prefix the reference with its host.`,
     };
     return;
   }

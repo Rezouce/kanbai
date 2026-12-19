@@ -42,8 +42,13 @@ export const FORGE_NAMES: Readonly<Record<ForgeKind, string>> = {
 };
 
 /** `host/path`, the way the screens name a repository and filter on it. */
-export function repoKey(repo: { readonly host: string; readonly path: string }): string {
+export function repoHostPath(repo: { readonly host: string; readonly path: string }): string {
   return `${repo.host}/${repo.path}`;
+}
+
+/** `host/path` in lower case: one key per repository, however its host or path is written. */
+export function repoKey(repo: { readonly host: string; readonly path: string }): string {
+  return repoHostPath(repo).toLowerCase();
 }
 
 /** Web page of the repository on its forge. */

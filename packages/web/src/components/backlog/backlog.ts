@@ -1,7 +1,7 @@
 import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
-import { repoKey, type FollowedRepository } from '../repositories/repositories.js';
+import { repoHostPath, type FollowedRepository } from '../repositories/repositories.js';
 import type { PillTone } from '../ui/pill.js';
 
 type BacklogBody = InferResponseType<ApiClient['api']['backlog']['$get'], 200>;
@@ -124,12 +124,14 @@ export function sprintTasksToQuery(sprintTasks: SprintTasks): LocationQueryRaw {
   return sprintTasks === 'shown' ? { sprintTasks } : {};
 }
 
-/** Display names of the repositories, by `repoKey`: the name set on the Repositories screen. */
+/** Display names of the repositories, by `repoHostPath`: the name set on the Repositories screen. */
 export function repoNames(
   repos: readonly { readonly repo: { host: string; path: string }; readonly name: string | null }[],
 ): Map<string, string> {
   return new Map(
-    repos.flatMap((item) => (item.name === null ? [] : [[repoKey(item.repo), item.name] as const])),
+    repos.flatMap((item) =>
+      item.name === null ? [] : [[repoHostPath(item.repo), item.name] as const],
+    ),
   );
 }
 
@@ -236,11 +238,13 @@ export function hasFilters(filters: BacklogFilters): boolean {
   return FILTER_KEYS.some((key) => filters[key].length > 0);
 }
 
-/** Type keys of each followed repository with valid rules, by `repoKey`. */
+/** Type keys of each followed repository with valid rules, by `repoHostPath`. */
 export function typesByRepo(repos: readonly FollowedRepository[]): Map<string, string[]> {
   return new Map(
     repos.flatMap((item) =>
-      item.rules.status === 'ok' ? [[repoKey(item.repo), Object.keys(item.rules.rules.types)]] : [],
+      item.rules.status === 'ok'
+        ? [[repoHostPath(item.repo), Object.keys(item.rules.rules.types)]]
+        : [],
     ),
   );
 }
@@ -262,8 +266,8 @@ export function backlogFilterGroups(
       key: 'repo',
       title: 'Repository',
       choices: repos.map((item) => ({
-        value: repoKey(item.repo),
-        label: item.name ?? repoKey(item.repo),
+        value: repoHostPath(item.repo),
+        label: item.name ?? repoHostPath(item.repo),
       })),
     },
     {

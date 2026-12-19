@@ -1,7 +1,7 @@
 import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery } from 'vue-router';
 import type { ApiClient } from '../../api.js';
-import { repoKey, type RepoRef } from '../repositories/repositories.js';
+import { repoHostPath, type RepoRef } from '../repositories/repositories.js';
 import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../task/task.js';
 import type { PillTone } from '../ui/pill.js';
 
@@ -119,7 +119,7 @@ export function repoNamer(
   }
   return ({ ref }) =>
     nameOf(ref.repo) ??
-    ((hosts.get(ref.repo.path)?.size ?? 0) > 1 ? repoKey(ref.repo) : ref.repo.path);
+    ((hosts.get(ref.repo.path)?.size ?? 0) > 1 ? repoHostPath(ref.repo) : ref.repo.path);
 }
 
 // ---------------------------------------------------------------------------------------------

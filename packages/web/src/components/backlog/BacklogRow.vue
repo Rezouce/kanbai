@@ -13,7 +13,7 @@ import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import { PRIORITIES, priorityOf, rowState, type BacklogItem, type Priority } from './backlog.js';
 import { parseStoryPoints } from '../../decimal.js';
-import { repoKey } from '../repositories/repositories.js';
+import { repoHostPath } from '../repositories/repositories.js';
 
 /**
  * One task of the backlog (v1 `BacklogView` row, without drag and drop). The whole card opens
@@ -245,7 +245,7 @@ function onRowClick(event: MouseEvent): void {
       >
       <span class="flex flex-wrap items-center gap-x-1.5 text-[11px] text-text-muted">
         <span
-          ><span data-testid="row-repo">{{ repoName ?? repoKey(item.repo) }}</span
+          ><span data-testid="row-repo">{{ repoName ?? repoHostPath(item.repo) }}</span
           ><span data-testid="row-number"> #{{ item.number }}</span></span
         >
         <AppPill v-if="inActiveSprint" tone="blue" data-testid="row-sprint">{{

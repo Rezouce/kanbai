@@ -34,7 +34,7 @@ export function taskKey(ref: {
   readonly repo: { readonly host: string; readonly path: string };
   readonly number: number;
 }): string {
-  return `${repoKey(ref.repo)}#${String(ref.number)}`.toLowerCase();
+  return `${repoKey(ref.repo)}#${String(ref.number)}`;
 }
 
 /** What the user typed for one task. */

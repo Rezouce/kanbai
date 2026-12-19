@@ -35,7 +35,7 @@ import {
   type SprintTasks,
 } from '../components/backlog/backlog.js';
 import { useListedTasks } from '../components/backlog/useListedTasks.js';
-import { repoKey, type FollowedRepository } from '../components/repositories/repositories.js';
+import { repoHostPath, type FollowedRepository } from '../components/repositories/repositories.js';
 import SprintPlanningRefusedNotice from '../components/sprint/SprintPlanningRefusedNotice.vue';
 import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
 import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
@@ -573,8 +573,8 @@ function clearFilters(): void {
             v-for="item in listed.items"
             :key="item.ref"
             :item="item"
-            :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
-            :repo-name="names.get(repoKey(item.repo)) ?? null"
+            :types="typesOfRepos.get(repoHostPath(item.repo)) ?? []"
+            :repo-name="names.get(repoHostPath(item.repo)) ?? null"
             :active-sprint-name="activeSprintTitle"
             :menu-open="menu?.item.ref === item.ref"
             :selection="

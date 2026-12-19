@@ -4,7 +4,7 @@ import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useQueryState } from '../../composables/useQueryState.js';
-import { repoKey } from '../repositories/repositories.js';
+import { repoHostPath } from '../repositories/repositories.js';
 import {
   reportFiltersFromQuery,
   reportFiltersToQuery,
@@ -46,7 +46,7 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
   const sprint = computed<Sprint | null>(
     () => list.value?.sprints.find((candidate) => candidate.number === number.value) ?? null,
   );
-  const repos = computed(() => (sprint.value?.repos ?? []).map(({ repo }) => repoKey(repo)));
+  const repos = computed(() => (sprint.value?.repos ?? []).map(({ repo }) => repoHostPath(repo)));
 
   /** A newer read (filters changed meanwhile) wins. */
   const reportReads = useLatestRequest();

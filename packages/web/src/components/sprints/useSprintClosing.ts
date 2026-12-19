@@ -111,9 +111,7 @@ export function useSprintClosing(onFirstRead: () => void) {
   const corruptedTasks = computed(() => openTasks.value.filter((task) => task.corruptedRecords));
 
   const repoCount = computed(
-    () =>
-      sprintRepoCount.value ??
-      new Set(tasks.value.map((task) => repoKey(task.ref.repo).toLowerCase())).size,
+    () => sprintRepoCount.value ?? new Set(tasks.value.map((task) => repoKey(task.ref.repo))).size,
   );
 
   function draftOf(task: ClosingTask): EntryDraft {

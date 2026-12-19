@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { repoKey } from '../repositories/repositories.js';
+import { repoHostPath } from '../repositories/repositories.js';
 import type { NamedRepo } from '../../composables/useRepoNames.js';
 import { plural, type RepoCloseProgress } from './closing.js';
 import type { IncompleteClosing } from './useSprintClosing.js';
@@ -47,7 +47,7 @@ function progressLabel(progress: RepoCloseProgress): string {
     <ul v-if="report.progress" class="m-0 list-none p-0">
       <li
         v-for="progress in report.progress"
-        :key="repoKey(progress.repo)"
+        :key="repoHostPath(progress.repo)"
         data-testid="closing-repo-report"
         :data-complete="String(progress.complete)"
       >

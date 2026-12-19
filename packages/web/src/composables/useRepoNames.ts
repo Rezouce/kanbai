@@ -1,6 +1,6 @@
 import { shallowRef, type ShallowRef } from 'vue';
 import type { ApiClient } from '../api.js';
-import { repoKey } from '../components/repositories/repositories.js';
+import { repoHostPath, repoKey } from '../components/repositories/repositories.js';
 import { useApi } from './useApi.js';
 
 /** A repository as the screens name it: its host and path. */
@@ -16,8 +16,6 @@ interface NamesState {
 
 /** One state per API client: the app has one; each test has its own, so tests stay apart. */
 const states = new WeakMap<ApiClient, NamesState>();
-
-const keyOf = (repo: NamedRepo): string => repoKey(repo).toLowerCase();
 
 function stateOf(api: ApiClient): NamesState {
   let state = states.get(api);
@@ -43,17 +41,17 @@ export function useRepoNames() {
         state.loaded = false;
         return;
       }
-      state.names.value = new Map(body.names.map((entry) => [keyOf(entry), entry.name]));
+      state.names.value = new Map(body.names.map((entry) => [repoKey(entry), entry.name]));
     });
   }
 
   /** The display name of a repository, null when it has none. */
-  const nameOf = (repo: NamedRepo): string | null => state.names.value.get(keyOf(repo)) ?? null;
+  const nameOf = (repo: NamedRepo): string | null => state.names.value.get(repoKey(repo)) ?? null;
 
   return {
     nameOf,
     /** Display name, else `host/path`. */
-    repoLabel: (repo: NamedRepo): string => nameOf(repo) ?? repoKey(repo),
+    repoLabel: (repo: NamedRepo): string => nameOf(repo) ?? repoHostPath(repo),
     /** A task: `Billing #12` with a display name, else `acme/api#12`. */
     refLabel: (ref: { repo: NamedRepo; number: number }): string => {
       const name = nameOf(ref.repo);
@@ -64,8 +62,8 @@ export function useRepoNames() {
     /** Saves a name changed on the Repositories screen, so that every screen shows it. */
     setName: (repo: NamedRepo, name: string | null): void => {
       const next = new Map(state.names.value);
-      if (name === null) next.delete(keyOf(repo));
-      else next.set(keyOf(repo), name);
+      if (name === null) next.delete(repoKey(repo));
+      else next.set(repoKey(repo), name);
       state.names.value = next;
     },
   };

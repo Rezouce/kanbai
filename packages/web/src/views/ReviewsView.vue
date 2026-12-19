@@ -3,7 +3,7 @@ import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
 import { repoNames } from '../components/backlog/backlog.js';
-import { repoKey, type FollowedRepository } from '../components/repositories/repositories.js';
+import { repoHostPath, type FollowedRepository } from '../components/repositories/repositories.js';
 import {
   approvalsLabel,
   hideApprovedFromQuery,
@@ -178,7 +178,7 @@ onMounted(() => {
             }}</span>
             <span class="text-[11px] text-text-muted">
               <span data-testid="review-repo">{{
-                names.get(repoKey(item.repo)) ?? repoKey(item.repo)
+                names.get(repoHostPath(item.repo)) ?? repoHostPath(item.repo)
               }}</span>
               <span class="ml-1" data-testid="review-number">{{ requestNumber(item) }}</span>
               · by <span data-testid="review-author">@{{ item.author }}</span> · opened

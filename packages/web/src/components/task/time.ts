@@ -116,7 +116,7 @@ export function spreadWorkedHours(
   >();
   for (const task of tasks) {
     if (!(task.trackedHours > 0)) continue;
-    const key = repoKey(task.repo).toLowerCase() + `:${task.type ?? ''}`;
+    const key = repoKey(task.repo) + `:${task.type ?? ''}`;
     const group = groups.get(key) ?? {
       repo: task.repo,
       type: task.type,

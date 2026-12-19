@@ -7,7 +7,11 @@ import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
 import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
-import { repoKey, type FollowedRepository, type RepoRef } from '../repositories/repositories.js';
+import {
+  repoHostPath,
+  type FollowedRepository,
+  type RepoRef,
+} from '../repositories/repositories.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
 import FieldError from '../ui/FieldError.vue';
@@ -89,7 +93,9 @@ useUnsavedChanges(
   { question: 'Discard the new task draft? It has not been saved.' },
 );
 
-const selectedRepo = computed(() => props.repos.find((item) => repoKey(item.repo) === repo.value));
+const selectedRepo = computed(() =>
+  props.repos.find((item) => repoHostPath(item.repo) === repo.value),
+);
 const typeRules = computed(() =>
   selectedRepo.value?.rules.status === 'ok' ? selectedRepo.value.rules.rules.types : {},
 );
@@ -117,20 +123,18 @@ const previewBaseUrl = computed(() => {
 });
 
 /** Files uploaded in this dialog: they belong to the project they were uploaded to. */
-const uploads = ref<{ readonly repo: string; readonly name: string; readonly markdown: string }[]>(
-  [],
-);
+const uploads = ref<{ readonly repo: string; readonly markdown: string }[]>([]);
 /** Projects of files still in the description that another repository's task could not show. */
 const uploadsElsewhere = computed(() => [
   ...new Set(
     uploads.value
       .filter((item) => item.repo !== repo.value && description.value.includes(item.markdown))
-      .map((item) => item.name),
+      .map((item) => item.repo),
   ),
 ]);
 
 function onUploaded(markdown: string, target: RepoRef): void {
-  uploads.value = [...uploads.value, { repo: repoKey(target), name: repoKey(target), markdown }];
+  uploads.value = [...uploads.value, { repo: repoHostPath(target), markdown }];
 }
 
 /** Users the chosen repository's tasks can be assigned to, read on the first focus of the field. */
@@ -142,7 +146,7 @@ let candidatesOf: string | null = null;
 async function loadCandidates(): Promise<void> {
   const target = selectedRepo.value;
   if (target === undefined) return;
-  const key = repoKey(target.repo);
+  const key = repoHostPath(target.repo);
   if (candidatesOf === key) return;
   candidatesOf = key;
   try {
@@ -159,7 +163,7 @@ async function loadCandidates(): Promise<void> {
 }
 
 function reset(): void {
-  repo.value = props.repos.length === 1 ? repoKey(props.repos[0]!.repo) : '';
+  repo.value = props.repos.length === 1 ? repoHostPath(props.repos[0]!.repo) : '';
   type.value = types.value[0] ?? '';
   team.value = defaultTeam();
   priority.value = 'normal';
@@ -284,8 +288,12 @@ const fieldAttrs = (field: Field) => ({
           data-testid="new-task-repo"
         >
           <option value="" disabled>Choose a repository</option>
-          <option v-for="item in repos" :key="repoKey(item.repo)" :value="repoKey(item.repo)">
-            {{ item.name ?? repoKey(item.repo) }}
+          <option
+            v-for="item in repos"
+            :key="repoHostPath(item.repo)"
+            :value="repoHostPath(item.repo)"
+          >
+            {{ item.name ?? repoHostPath(item.repo) }}
           </option>
         </select>
         <FieldError :message="errors.repo" data-testid="new-task-error-repo" />

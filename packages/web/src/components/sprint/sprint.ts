@@ -2,7 +2,7 @@ import type { InferResponseType } from 'hono/client';
 import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
 import type { BacklogItem } from '../backlog/backlog.js';
-import { repoRefSchema } from '../repositories/repositories.js';
+import { repoKey, repoRefSchema } from '../repositories/repositories.js';
 
 /** `POST /api/sprints/preview`: the checks of a sprint start, nothing written. */
 export type StartPreview = InferResponseType<ApiClient['api']['sprints']['preview']['$post'], 200>;
@@ -88,11 +88,7 @@ export function sameTask(
   a: { readonly repo: { readonly host: string; readonly path: string }; readonly number: number },
   b: { readonly repo: { readonly host: string; readonly path: string }; readonly number: number },
 ): boolean {
-  return (
-    a.number === b.number &&
-    a.repo.host.toLowerCase() === b.repo.host.toLowerCase() &&
-    a.repo.path.toLowerCase() === b.repo.path.toLowerCase()
-  );
+  return a.number === b.number && repoKey(a.repo) === repoKey(b.repo);
 }
 
 /** Mean of the planned Done SP of the capacity history, null without a closed sprint. */

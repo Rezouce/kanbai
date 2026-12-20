@@ -110,6 +110,8 @@ export function matchRepos(name: string, followed: readonly RepoRef[]): RepoRef[
   return byHost.length > 0 ? byHost : followed.filter((repo) => normalize(repo.path) === wanted);
 }
 
+export const TASK_STATUSES: readonly TaskStatus[] = ['todo', 'in-progress', 'done', 'abandoned'];
+
 export const STATUS_LABELS: Readonly<Record<TaskStatus | 'not-planned', string>> = {
   todo: 'To do',
   'in-progress': 'In progress',

@@ -61,11 +61,12 @@ export const TASK = '/:host/:path{.+}/:number{[1-9][0-9]*}';
 /** A repository in a URL or a body: its host and its path. */
 export const repoHostPath = z.strictObject({ host: z.string().min(1), path: z.string().min(1) });
 
-/** A positive integer in a URL, the number of an issue or of a sprint (`what`). */
+/** A positive integer in a URL parameter or query string, the number of an issue or of a sprint (`what`). */
 export function positiveNumberParam(what: 'issue' | 'sprint') {
+  const article = what === 'issue' ? 'an' : 'a';
   return z
     .string()
-    .regex(/^[1-9]\d*$/, `Expected a ${what} number (1, 2, …).`)
+    .regex(/^[1-9]\d*$/, `Expected ${article} ${what} number (1, 2, …).`)
     .transform(Number)
     .refine(Number.isSafeInteger, `The ${what} number is too large.`);
 }

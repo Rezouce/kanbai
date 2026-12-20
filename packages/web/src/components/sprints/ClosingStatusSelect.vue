@@ -11,13 +11,14 @@ import SaveStatus from '../ui/SaveStatus.vue';
 import {
   STATUS_LABELS,
   STATUS_TONES,
+  TASK_STATUSES,
   taskEndpoint,
   taskParam,
   type TaskBody,
   type TaskStatus,
 } from '../task/task.js';
 import type { ClosingTask } from './closing.js';
-import { REPORT_STATUSES, shortRef } from './sprints.js';
+import { shortRef } from './sprints.js';
 
 /**
  * Status of a task in the closing form, changed on the forge at once with the workflow actions:
@@ -119,7 +120,7 @@ async function abandon(): Promise<void> {
           :data-status="status.value.value"
           @change="onChange"
         >
-          <option v-for="choice in REPORT_STATUSES" :key="choice" :value="choice">
+          <option v-for="choice in TASK_STATUSES" :key="choice" :value="choice">
             {{ STATUS_LABELS[choice] }}
           </option>
         </select>

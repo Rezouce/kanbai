@@ -765,6 +765,7 @@ describe('KanbanView', () => {
       },
     });
 
+    expect(wrapper.get('[data-testid="sprint-warnings"]').attributes('role')).toBe('status');
     const warnings = wrapper.findAll('[data-testid="sprint-warning"]');
     expect(warnings.map((w) => w.attributes('data-code'))).toEqual([
       'multiple-open',

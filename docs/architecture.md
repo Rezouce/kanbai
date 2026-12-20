@@ -240,9 +240,9 @@ Implemented in `packages/server/src/`:
   pages of the list). A draft is never the latest release, so
   `releases/latest/download/kanbai.tgz` (the README's install command) never points at a
   release without its package. `packages/cli/src/publish-release.test.ts` runs the script
-  against a fake `gh`, and checks that the workflows hand the tested file to it. Recommended on
-  the repository: a ruleset that protects `v*` tags from being moved or deleted, and immutable
-  releases, so that a published package can never be replaced.
+  against a fake `gh`, and checks that the workflows hand the tested file to it. Enabled on the
+  repository: a tag ruleset that forbids moving or deleting `v*` tags, and immutable releases, so
+  that a published package can never be replaced.
 - Update check (`packages/cli/src/update-check.ts`, the request in
   `packages/forges/src/github/latest-release.ts`): on the real forge and without `--json`, once
   the server listens and its URL is printed, `kanbai serve` asks

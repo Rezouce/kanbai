@@ -11,9 +11,9 @@ import { inActiveSprint as inActive } from './sprint-actions.js';
 import { taskPath, type TaskBody } from '../task/task.js';
 import TypePillSelect from '../task/TypePillSelect.vue';
 import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
+import { isInteractiveTarget } from '../ui/dom.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
-  isInteractiveTarget,
   PRIORITIES,
   priorityOf,
   ROW_STRIPES,

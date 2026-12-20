@@ -1,7 +1,7 @@
 import type { InferResponseType } from 'hono/client';
 import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
-import { parseStoryPoints } from '../../decimal.js';
+import { canonicalStoryPoints, parseStoryPoints } from '../../decimal.js';
 import { repoKey, repoRefSchema } from '../repositories/repositories.js';
 
 type Closing = ApiClient['api']['sprints']['active']['closing'];
@@ -76,14 +76,6 @@ export function initialDraft(
 }
 
 /**
- * The value as the server writes it, rounded to 6 decimals with `toFixed` like the canonical SP
- * format (`Math.round(value * 1e6)` rounds some values the other way, `0.1234565` among them).
- */
-function canonical(value: number): number {
-  return Number(value.toFixed(6));
-}
-
-/**
  * Story points of a field as the form sends them: 0 when fixed by the status (see `fixedSp`), else
  * what is typed, `null` when empty, `undefined` when not a number.
  */
@@ -106,7 +98,7 @@ export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number 
   if (done === null || done === undefined || remaining === null || remaining === undefined) {
     return null;
   }
-  return canonical(canonical(done) + canonical(remaining));
+  return canonicalStoryPoints(canonicalStoryPoints(done) + canonicalStoryPoints(remaining));
 }
 
 /**
@@ -124,12 +116,12 @@ export function doneTotals(
   for (const task of tasks) {
     const done = task.closing === null ? entrySp(task, draftOf(task), 'done') : task.closing.doneSp;
     if (done === null || done === undefined || done < 0) continue;
-    if (task.planned) plannedDoneSp += canonical(done);
-    else notPlannedDoneSp += canonical(done);
+    if (task.planned) plannedDoneSp += canonicalStoryPoints(done);
+    else notPlannedDoneSp += canonicalStoryPoints(done);
   }
   return {
-    plannedDoneSp: canonical(plannedDoneSp),
-    notPlannedDoneSp: canonical(notPlannedDoneSp),
+    plannedDoneSp: canonicalStoryPoints(plannedDoneSp),
+    notPlannedDoneSp: canonicalStoryPoints(notPlannedDoneSp),
   };
 }
 

@@ -313,16 +313,16 @@ function hasLevel2Heading(text: string): boolean {
   return lines.some((line, index) => kinds[index] === 'text' && HEADING_LINE.test(line));
 }
 
+const RESERVED_HEADINGS = [DESCRIPTION_HEADING, DEFINITION_OF_DONE_HEADING].map((heading) =>
+  heading.slice(3).toLowerCase(),
+);
+
 /**
  * A description written back without a `## Description` heading: `## ` headings stay as written,
  * except `## Description` and `## Definition of Done`, which become `### ` so that they do not
  * take the place of the real sections when the body is read back. A code block or HTML comment
  * left open is closed.
  */
-const RESERVED_HEADINGS = [DESCRIPTION_HEADING, DEFINITION_OF_DONE_HEADING].map((heading) =>
-  heading.slice(3).toLowerCase(),
-);
-
 function formatHeadlessDescription(description: string): string {
   return formatSectionText(description, (heading) => RESERVED_HEADINGS.includes(heading));
 }

@@ -19,7 +19,7 @@ import { taskFilterShape, taskFilters } from './backlog.js';
 import {
   booleanFlag,
   filterRepos,
-  followedTaskRef,
+  followedRepo,
   orNone,
   positiveNumberParam,
   repoHostPath,
@@ -89,8 +89,10 @@ const exportQuery = reportQuery.extend({
 export function sprintRoutes(services: Services) {
   const { sprints } = services;
 
-  const taskRef = (task: z.output<typeof taskRefBody>): Promise<TaskRef> =>
-    followedTaskRef(services, task.repo.host, task.repo.path, task.number);
+  const taskRef = async (task: z.output<typeof taskRefBody>): Promise<TaskRef> => ({
+    repo: await followedRepo(services, task.repo.host, task.repo.path),
+    number: task.number,
+  });
 
   /** A body item naming a task, with its `repo` and `number` replaced by the task's ref. */
   const withRef = async <Item extends z.output<typeof taskRefBody>>({

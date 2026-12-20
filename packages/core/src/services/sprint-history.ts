@@ -244,6 +244,7 @@ export function findSprintMilestone(
 
 /** Result of reading the KanbAI summary embedded in a sprint milestone's description. */
 export type MilestoneSummaryState =
+  | { readonly kind: 'none' }
   | { readonly kind: 'summary'; readonly rows: readonly MilestoneSummaryRow[] }
   | {
       readonly kind: 'corrupted';
@@ -257,6 +258,7 @@ export type MilestoneSummaryState =
 /**
  * Parses the milestone summary for sprint `sprint` of `team` in `repo`, matching the sprint
  * identity and formatting the standard `missing-summary` / `corrupted-summary` messages.
+ * Returns `none` when no milestone exists or it is still open with no summary for this sprint.
  */
 export function readMilestoneSummary(
   milestone: ForgeMilestone | undefined,
@@ -264,9 +266,9 @@ export function readMilestoneSummary(
   sprint: number,
   team: string | null,
 ): MilestoneSummaryState {
+  if (milestone === undefined) return { kind: 'none' };
   const title = sprintMilestoneTitle(sprint, team);
-  const summary =
-    milestone === undefined ? undefined : parseMilestoneDescription(milestone.description).summary;
+  const summary = parseMilestoneDescription(milestone.description).summary;
   if (summary?.kind === 'summary' && inSprint(summary, sprint, team)) {
     return { kind: 'summary', rows: summary.rows };
   }
@@ -279,6 +281,7 @@ export function readMilestoneSummary(
       },
     };
   }
+  if (milestone.state !== 'closed') return { kind: 'none' };
   return {
     kind: 'missing',
     warning: {

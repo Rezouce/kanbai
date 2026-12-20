@@ -2,9 +2,10 @@
 import { computed } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { useRepoNames } from '../../composables/useRepoNames.js';
-import { isInteractiveTarget, ROW_STRIPES, rowState } from '../backlog/backlog.js';
+import { ROW_STRIPES, rowState } from '../backlog/backlog.js';
 import { forgeLinkLabel, taskPath } from '../task/task.js';
 import AppPill from '../ui/AppPill.vue';
+import { isInteractiveTarget } from '../ui/dom.js';
 import ForgeLink from '../ui/ForgeLink.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
 import UserAvatar from '../ui/UserAvatar.vue';

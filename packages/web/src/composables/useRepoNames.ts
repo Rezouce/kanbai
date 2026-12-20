@@ -1,5 +1,9 @@
+import type { InferResponseType } from 'hono/client';
+import type { ApiClient } from '../api.js';
 import { repoHostPath, repoKey } from '../components/repositories/repositories.js';
 import { createClientCache } from './useApi.js';
+
+type RepoNamesBody = InferResponseType<ApiClient['api']['repos']['names']['$get'], 200>;
 
 /** A repository as the screens name it: its host and path. */
 export interface NamedRepo {
@@ -7,16 +11,7 @@ export interface NamedRepo {
   readonly path: string;
 }
 
-const useNamesMap = createClientCache<
-  ReadonlyMap<string, string>,
-  {
-    readonly names: readonly {
-      readonly host: string;
-      readonly path: string;
-      readonly name: string;
-    }[];
-  }
->(
+const useNamesMap = createClientCache<ReadonlyMap<string, string>, RepoNamesBody>(
   () => new Map(),
   (client) => client.api.repos.names.$get(),
   (body) => new Map(body.names.map((entry) => [repoKey(entry), entry.name])),

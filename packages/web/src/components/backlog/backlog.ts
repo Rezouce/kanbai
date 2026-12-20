@@ -48,12 +48,6 @@ export const ROW_STRIPES: Record<RowState['state'], string> = {
   none: 'bg-transparent',
 };
 
-/** Whether a click event landed inside an interactive control that should handle it itself. */
-export function isInteractiveTarget(event: MouseEvent): boolean {
-  const target = event.target as Element | null;
-  return target?.closest('a, button, input, select, textarea, label') != null;
-}
-
 /**
  * The band of a backlog row: red when blocked, else yellow when it needs attention (an anomaly,
  * or To do and not Ready for work: no type…), else blue when in progress, else green

@@ -136,13 +136,9 @@ export function createSprintConsistency(context: SprintConsistencyContext): Spri
     const { number, team } = sprint;
     const title = sprint.name;
     const milestone = findSprintMilestone(read.milestones, repo, number, team);
-    if (milestone === undefined) return [];
     const summaryState = readMilestoneSummary(milestone, repo, number, team);
-    if (summaryState.kind === 'missing') {
-      // An open milestone without summary is a sprint that is not closed yet.
-      if (milestone.state === 'open') return [];
-      return [{ ...summaryState.warning, repo }];
-    }
+    if (summaryState.kind === 'none') return [];
+    if (summaryState.kind === 'missing') return [{ ...summaryState.warning, repo }];
     const mismatches: SprintMismatch[] = [];
     if (summaryState.kind === 'corrupted') {
       mismatches.push({ ...summaryState.warning, repo });

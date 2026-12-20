@@ -22,3 +22,11 @@ export function parseStoryPoints(text: string): number | null | undefined {
   if (text.trim() === '') return null;
   return parseDecimal(text);
 }
+
+/**
+ * Story points rounded to 6 decimals with `toFixed` like the server's canonical SP format
+ * (`Math.round(value * 1e6)` rounds some values the other way, `0.1234565` among them).
+ */
+export function canonicalStoryPoints(value: number): number {
+  return Number(value.toFixed(6));
+}

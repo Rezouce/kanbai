@@ -335,7 +335,7 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
     const summaryState = readMilestoneSummary(milestone, repo, sprint, team);
     const rows: readonly MilestoneSummaryRow[] =
       summaryState.kind === 'summary' ? summaryState.rows : [];
-    if (summaryState.kind !== 'summary' && closed) {
+    if (summaryState.kind === 'missing' || (summaryState.kind === 'corrupted' && closed)) {
       warnings.push({ ...summaryState.warning, sprint, repo });
     }
 

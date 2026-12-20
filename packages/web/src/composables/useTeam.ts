@@ -1,7 +1,11 @@
+import type { InferResponseType } from 'hono/client';
+import type { ApiClient } from '../api.js';
 import { createClientCache } from './useApi.js';
 
+type TeamBody = InferResponseType<ApiClient['api']['team']['$get'], 200>;
+
 /** Undefined until `GET /api/team` answered. */
-const useTeamValue = createClientCache<string | null | undefined, { readonly team: string | null }>(
+const useTeamValue = createClientCache<string | null | undefined, TeamBody>(
   () => undefined,
   (client) => client.api.team.$get(),
   (body) => body.team,

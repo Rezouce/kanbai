@@ -97,11 +97,6 @@ export function deriveStatus(snapshot: Pick<IssueSnapshot, 'state' | 'labels' | 
 const quoted = (labels: readonly string[]): string =>
   labels.map((label) => `"${label}"`).join(', ');
 
-/**
- * Derives the task facts of an issue. `knownTypes` are the type keys of the repository's
- * `.kanbai.yaml`, `knownTeams` its team keys, null when it declares no team (team labels are then
- * ignored). Never throws: whatever the forge returns is shown, with anomalies.
- */
 function deriveSingleKeyLabel(
   labels: readonly string[],
   parse: (label: string) => string | null,
@@ -139,6 +134,11 @@ function deriveSingleKeyLabel(
   return keys.length === 1 ? (keys[0] ?? null) : null;
 }
 
+/**
+ * Derives the task facts of an issue. `knownTypes` are the type keys of the repository's
+ * `.kanbai.yaml`, `knownTeams` its team keys, null when it declares no team (team labels are then
+ * ignored). Never throws: whatever the forge returns is shown, with anomalies.
+ */
 export function deriveTask(
   snapshot: IssueSnapshot,
   knownTypes: readonly string[],

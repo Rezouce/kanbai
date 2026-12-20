@@ -110,8 +110,9 @@ describe('GET /api/backlog', () => {
     expect(response.status).toBe(400);
     const error = await errorOf(response);
     expect(error.code).toBe('invalid-request');
-    const { issues } = error.details as { issues: { path: string }[] };
+    const { issues } = error.details as { issues: { path: string; message: string }[] };
     expect(issues.map((issue) => issue.path)).toEqual(['query.priority.1', 'query.sprint.0']);
+    expect(issues[1]?.message).toBe('Expected a sprint number (1, 2, …).');
   });
 
   it.each(['done', 'abandoned'])(

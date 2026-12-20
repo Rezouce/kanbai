@@ -1,4 +1,4 @@
-import { refuse, resolveRepoFilter, unwrap, type RepoRef, type TaskRef } from '@kanbai/core';
+import { refuse, resolveRepoFilter, unwrap, type RepoRef } from '@kanbai/core';
 import { normalizeHost, type Services } from '@kanbai/forges';
 import { z } from 'zod';
 
@@ -65,7 +65,7 @@ export const repoHostPath = z.strictObject({ host: z.string().min(1), path: z.st
 export function positiveNumberParam(what: 'issue' | 'sprint') {
   return z
     .string()
-    .regex(/^[1-9]\d*$/)
+    .regex(/^[1-9]\d*$/, `Expected a ${what} number (1, 2, …).`)
     .transform(Number)
     .refine(Number.isSafeInteger, `The ${what} number is too large.`);
 }
@@ -81,13 +81,3 @@ export const orNone = z.string().transform((value) => (value === '' ? null : val
 
 /** A boolean query flag (`?flag=true` or `?flag=false`). */
 export const booleanFlag = z.enum(['true', 'false']).transform((value) => value === 'true');
-
-/** Resolves a `(host, path, number)` task reference against the followed repositories. */
-export async function followedTaskRef(
-  services: Services,
-  host: string,
-  path: string,
-  number: number,
-): Promise<TaskRef> {
-  return { repo: await followedRepo(services, host, path), number };
-}

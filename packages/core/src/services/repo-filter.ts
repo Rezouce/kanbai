@@ -26,7 +26,7 @@ export type RepoFilterResult = { readonly ok: true; readonly repo: RepoRef } | R
  */
 export function resolveRepoFilter(input: string, followed: readonly RepoRef[]): RepoFilterResult {
   const given = input.trim();
-  const wanted = normalize(given);
+  const wanted = normalizeRepoPath(given).toLowerCase();
   if (wanted === '') {
     return {
       ok: false,
@@ -35,9 +35,13 @@ export function resolveRepoFilter(input: string, followed: readonly RepoRef[]): 
       details: null,
     };
   }
-  const byHost = followed.filter((repo) => normalize(`${repo.host}/${repo.path}`) === wanted);
+  const byHost = followed.filter(
+    (repo) => normalizeRepoPath(`${repo.host}/${repo.path}`).toLowerCase() === wanted,
+  );
   const matches =
-    byHost.length > 0 ? byHost : followed.filter((repo) => normalize(repo.path) === wanted);
+    byHost.length > 0
+      ? byHost
+      : followed.filter((repo) => normalizeRepoPath(repo.path).toLowerCase() === wanted);
   const [first, ...others] = matches;
   if (first === undefined) {
     return {
@@ -57,8 +61,4 @@ export function resolveRepoFilter(input: string, followed: readonly RepoRef[]): 
     };
   }
   return { ok: true, repo: first };
-}
-
-function normalize(text: string): string {
-  return normalizeRepoPath(text).toLowerCase();
 }

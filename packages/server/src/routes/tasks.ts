@@ -10,7 +10,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
-import { followedRepo, followedTaskRef, repoHostPath, TASK, taskParam } from './shared.js';
+import { followedRepo, repoHostPath, TASK, taskParam } from './shared.js';
 
 type TaskParam = z.output<typeof taskParam>;
 
@@ -80,8 +80,10 @@ function written(result: TaskWritten) {
 export function taskRoutes(services: Services) {
   const { taskReads, taskWrites, taskWorkflow } = services;
 
-  const taskRef = (param: TaskParam): Promise<TaskRef> =>
-    followedTaskRef(services, param.host, param.path, param.number);
+  const taskRef = async (param: TaskParam): Promise<TaskRef> => ({
+    repo: await followedRepo(services, param.host, param.path),
+    number: param.number,
+  });
 
   return (
     new Hono()

@@ -235,20 +235,19 @@ Implemented in `packages/server/src/`:
   (`concurrency` with `queue: max`: up to 100 waiting; past that, GitHub cancels the new
   arrival, whose run is re-run by hand). `publish-release.js` publishes only a file named
   `kanbai.tgz` that holds the kanbai package of the tag's version (the rule of
-  `release-check.js`). It refuses a tag that does
-  not lead to the tested commit, before the upload and again before publishing. It creates the
+  `release-check.js`). It refuses a tag that does not lead to the tested commit. It creates the
   release as a draft with that file and generated notes (a re-run puts its own file in the draft
-  it finds), checks again the tag, then that the draft's file has the tested file's sha256
-  digest, then publishes it
-  as a stable release, marked "Latest" only when it is newer than every published stable release
+  it finds). After the upload it checks the tag again, then that the draft's file has the tested
+  file's sha256 digest, then publishes it as a stable release, marked "Latest" only when it is newer than every published stable release
   (all the pages of the list, read after the upload). A re-run on a release already public with
   the same file stops with success; without it, or as a pre-release, the job fails and says how
   to fix it. A draft is never the latest release, so for the releases this workflow makes,
   `releases/latest/download/kanbai.tgz` (the README's install command) never points at a
-  release without its package. A release made by hand on GitHub has no such check. `packages/cli/src/publish-release.test.ts` runs both scripts
-  against a fake `gh`, and checks that the workflows hand the tested file to them. Enabled on the
-  repository: a tag ruleset that forbids moving or deleting `v*` tags, and immutable releases, so
-  that a published package can never be replaced.
+  release without its package. A release made by hand on GitHub has no such check.
+  `packages/cli/src/publish-release.test.ts` runs both scripts against a fake `gh`, and checks
+  that the workflows hand the tested file to them. Enabled on the repository: a tag ruleset that
+  forbids moving or deleting `v*` tags, and immutable releases, so that a published package can
+  never be replaced.
 - Update check (`packages/cli/src/update-check.ts`, the request in
   `packages/forges/src/github/latest-release.ts`): on the real forge and without `--json`, once
   the server listens and its URL is printed, `kanbai serve` asks

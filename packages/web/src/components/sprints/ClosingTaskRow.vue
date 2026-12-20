@@ -1,24 +1,29 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue';
+import { createWriteQueue } from '../../composables/useOptimisticField.js';
 import AppPill from '../ui/AppPill.vue';
 import { STATUS_LABELS, STATUS_TONES, formatSp, type TaskStatus } from '../task/task.js';
 import { formatDuration } from '../task/time.js';
 import ClosingStatusSelect from './ClosingStatusSelect.vue';
+import ClosingTypeSelect from './ClosingTypeSelect.vue';
 import { NUMBER_CELL, fixedSp, localRevisedTotal, taskKey, type ClosingTask } from './closing.js';
 import { shortRef } from './sprints.js';
 import type { ClosingMessage } from './useSprintClosing.js';
 
 /**
- * One task of the closing form, a `<tbody>` of its table: the task, its status (changed on the
- * forge from here while no closing comment is posted), its start values, the Done SP, Remaining
- * SP and Hours typed, and the comment field when the revised total differs from the estimate at
- * start. A task whose closing comment is posted shows what it wrote, and only its hours can be
- * entered. The messages under the task are for screen readers only; the fields they are about
- * get a red border.
+ * One task of the closing form, a `<tbody>` of its table: the task with its type (changed on the
+ * forge from here, under its title), its status (changed on the forge from here while no closing
+ * comment is posted), its start values, the Done SP, Remaining SP and Hours typed, and the comment
+ * field when the revised total differs from the estimate at start. A task whose closing comment
+ * is posted shows what it wrote, and only its hours and its type can be changed. The messages
+ * under the task are for screen readers only; the fields they are about get a red border.
  */
 const props = defineProps<{
   task: ClosingTask;
   /** The task as the screen names it (`refLabel`). */
   label: string;
+  /** Type keys of the task's repository, empty when its rules are not known. */
+  types: readonly string[];
   /** Working hours tracked on the task up to now. */
   trackedHours: number;
   /** The comment field is shown. */
@@ -26,13 +31,23 @@ const props = defineProps<{
   /** Fields refused, by the server or because what is typed is not a number. */
   invalid: { done: boolean; remaining: boolean; comment: boolean; hours: boolean };
   messages: readonly ClosingMessage[];
-  /** The status cannot be changed: the closing is on its way. */
-  statusDisabled: boolean;
+  /** The status and the type cannot be changed: the closing is on its way. */
+  writesDisabled: boolean;
 }>();
 const emit = defineEmits<{
   statusChanged: [change: { status: TaskStatus; assignee: string | null }];
-  statusSaving: [saving: boolean];
+  typeChanged: [type: string | null];
+  /** A write of the status or the type is on its way, or none is any more. */
+  saving: [saving: boolean];
 }>();
+/** The status and the type write one after the other, so that the forge ends with both. */
+const writes = createWriteQueue();
+const savingStatus = ref(false);
+const savingType = ref(false);
+watch(
+  computed(() => savingStatus.value || savingType.value),
+  (saving) => emit('saving', saving),
+);
 const done = defineModel<string>('done', { required: true });
 const remaining = defineModel<string>('remaining', { required: true });
 const comment = defineModel<string>('comment', { required: true });
@@ -67,6 +82,15 @@ const inputClass =
           <span data-testid="closing-repo">{{ label }}</span>
           <span data-testid="closing-assignee">{{ task.assignee ?? 'Unassigned' }}</span>
         </span>
+        <ClosingTypeSelect
+          class="mt-1"
+          :task="task"
+          :types="types"
+          :disabled="writesDisabled"
+          :queue="writes"
+          @changed="(type) => emit('typeChanged', type)"
+          @saving="(saving) => (savingType = saving)"
+        />
       </td>
       <td class="px-3 py-2">
         <AppPill
@@ -78,9 +102,10 @@ const inputClass =
         <ClosingStatusSelect
           v-else
           :task="task"
-          :disabled="statusDisabled"
+          :disabled="writesDisabled"
+          :queue="writes"
           @changed="(change) => emit('statusChanged', change)"
-          @saving="(saving) => emit('statusSaving', saving)"
+          @saving="(saving) => (savingStatus = saving)"
         />
       </td>
       <td class="px-3 py-2 whitespace-nowrap" data-testid="closing-planned">

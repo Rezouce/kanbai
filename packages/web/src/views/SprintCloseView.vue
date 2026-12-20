@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { sectionFrom } from '../navigation.js';
-import { NUMBER_CELL, plural, taskKey } from '../components/sprints/closing.js';
+import { typesByRepo } from '../components/backlog/backlog.js';
+import { repoHostPath, type FollowedRepository } from '../components/repositories/repositories.js';
+import { NUMBER_CELL, doneTotals, plural, taskKey } from '../components/sprints/closing.js';
 import ClosingIncompleteReport from '../components/sprints/ClosingIncompleteReport.vue';
 import ClosingTaskRow from '../components/sprints/ClosingTaskRow.vue';
 import { useSprintClosing } from '../components/sprints/useSprintClosing.js';
 import { sprintTitle } from '../components/sprint/sprint.js';
+import { formatSp } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import WarningList from '../components/ui/WarningList.vue';
+import { useApi } from '../composables/useApi.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
 
 /**
@@ -26,7 +30,10 @@ import { useRepoNames } from '../composables/useRepoNames.js';
  * sprint starts, with a notice linking to the report of the closed sprint. A closing that stops
  * half way reports what was written in each repository. The status of a task without
  * closing comment can be changed from the form: it is written on the forge at once, and the
- * closing writes the status read from the forge.
+ * closing writes the status read from the forge. The type of each task can be changed the same
+ * way, among the types of its repository's `.kanbai.yaml`.
+ * Next to "Close sprint", the Done SP typed so far, planned and Not planned apart, as the capacity
+ * shown at the next sprint start counts them.
  * Each task shows the working
  * hours tracked on it, which the user corrects when someone forgot to pause: the closing writes
  * them in the milestone descriptions.
@@ -72,11 +79,37 @@ const {
   invalid,
   messagesOf,
   onStatusChanged,
-  onStatusSaving,
+  onTypeChanged,
+  onSaving,
   validate,
   reloadSprint,
   closeSprint,
 } = useSprintClosing(() => void focusFirstField());
+
+const totals = computed(() => doneTotals(tasks.value, draftOf));
+
+/**
+ * Type keys by repository (`host/path`), from the cached rules; none until they are read. A
+ * failed read says so above the table, with a button to read them again.
+ */
+const reposApi = useApi();
+const repos = ref<readonly FollowedRepository[]>([]);
+const typesOfRepos = computed(() => typesByRepo(repos.value));
+/** Followed repositories of the sprint's tasks whose rules cannot be read, as the screen names them. */
+const unreadableRules = computed(() =>
+  repos.value
+    .filter(
+      (item) =>
+        item.rules.status !== 'ok' &&
+        tasks.value.some((task) => repoHostPath(task.ref.repo) === repoHostPath(item.repo)),
+    )
+    .map((item) => repoLabel(item.repo)),
+);
+async function loadRepos(): Promise<void> {
+  const body = await reposApi.call((api) => api.api.repos.$get({ query: { cached: 'true' } }));
+  if (body !== undefined) repos.value = body.repos;
+}
+onMounted(loadRepos);
 
 /** Puts the focus in the first empty field, else the first field. */
 async function focusFirstField(): Promise<void> {
@@ -122,6 +155,31 @@ const consequences = computed(() => {
   >
     <p v-if="preparation === null && reading" class="m-0 text-[13px]">Loading…</p>
     <ErrorBanner v-if="loadError" :error="loadError" title="The sprint cannot be read." />
+    <ErrorBanner
+      v-if="reposApi.error.value && preparation"
+      :error="reposApi.error.value"
+      title="The repository rules cannot be read: the types cannot be changed."
+      data-testid="closing-repos-error"
+    >
+      <AppButton
+        size="sm"
+        :disabled="reposApi.loading.value"
+        data-testid="closing-repos-retry"
+        @click="loadRepos"
+        >Read again</AppButton
+      >
+    </ErrorBanner>
+    <p
+      v-if="unreadableRules.length > 0 && preparation"
+      class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+      data-testid="closing-rules-warning"
+    >
+      The rules of {{ unreadableRules.join(', ') }} cannot be read: the types of
+      {{ unreadableRules.length === 1 ? 'its' : 'their' }} tasks cannot be changed. Fix them from
+      <RouterLink to="/repositories" class="font-semibold text-warning-text"
+        >Repositories</RouterLink
+      >.
+    </p>
 
     <EmptyState
       v-if="noActiveSprint && closed === null"
@@ -245,6 +303,7 @@ const consequences = computed(() => {
             v-model:comment="draftOf(task).comment"
             :task="task"
             :label="refLabel(task.ref)"
+            :types="typesOfRepos.get(repoHostPath(task.ref.repo)) ?? []"
             :tracked-hours="trackedOf(task)"
             :hours="hoursDraftOf(task)"
             :shows-comment="showsComment(task)"
@@ -255,10 +314,11 @@ const consequences = computed(() => {
               hours: hoursMessagesOf(task).length > 0,
             }"
             :messages="messagesOf(task)"
-            :status-disabled="closing"
+            :writes-disabled="closing"
             @update:hours="(text) => setHoursDraft(task, text)"
             @status-changed="(change) => onStatusChanged(task, change)"
-            @status-saving="(saving) => onStatusSaving(task, saving)"
+            @type-changed="(type) => onTypeChanged(task, type)"
+            @saving="(saving) => onSaving(task, saving)"
           />
         </table>
       </div>
@@ -302,6 +362,17 @@ const consequences = computed(() => {
         <span v-else-if="checking" class="text-xs text-text-muted" data-testid="closing-checking"
           >Checking…</span
         >
+        <span class="text-[13px] text-text-secondary tabular-nums" data-testid="closing-totals">
+          Done SP:
+          <strong class="text-text" data-testid="closing-total-done">{{
+            formatSp(totals.plannedDoneSp)
+          }}</strong>
+          planned ·
+          <strong class="text-text" data-testid="closing-total-not-planned">{{
+            formatSp(totals.notPlannedDoneSp)
+          }}</strong>
+          not planned
+        </span>
         <ConfirmDialog
           trigger-label="Close sprint"
           trigger-variant="primary"

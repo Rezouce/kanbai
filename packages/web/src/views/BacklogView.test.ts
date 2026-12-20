@@ -240,7 +240,6 @@ describe('BacklogView', () => {
     ['assignee', '', 'assignee='],
     ['ready', 'true', 'ready=true'],
     ['blocked', 'false', 'blocked=false'],
-    ['anomalies', 'true', 'anomalies=true'],
   ])('filter %s=%s updates the URL query and the request', async (key, value, param) => {
     const { wrapper, router, backlogUrls } = await mountView();
     expect(params(backlogUrls.at(-1))).toEqual([]);
@@ -275,6 +274,57 @@ describe('BacklogView', () => {
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
     expect(params(backlogUrls.at(-1))).toEqual([]);
+  });
+
+  it('ticks Not ready and Not blocked with Needs attention, and unticks them', async () => {
+    const { wrapper, router, backlogUrls } = await mountView('/backlog?priority=high&ready=true');
+    const button = () => wrapper.get('[data-testid="filter-needs-attention"]');
+    expect(button().attributes('aria-pressed')).toBe('false');
+
+    await button().trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({
+      priority: ['high'],
+      ready: ['false'],
+      blocked: ['false'],
+    });
+    expect(params(backlogUrls.at(-1))).toEqual(['priority=high', 'ready=false', 'blocked=false']);
+    expect(button().attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-testid="filter-toggle-ready"]').text()).toBe('Ready: Not ready');
+    expect(wrapper.get('[data-testid="filter-toggle-blocked"]').text()).toBe(
+      'Blocked: Not blocked',
+    );
+
+    await button().trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ priority: ['high'] });
+    expect(params(backlogUrls.at(-1))).toEqual(['priority=high']);
+    expect(button().attributes('aria-pressed')).toBe('false');
+  });
+
+  it('shows Needs attention on when the filters are Not ready and Not blocked, and only then', async () => {
+    const { wrapper } = await mountView('/backlog?ready=false&blocked=false');
+    const button = () => wrapper.get('[data-testid="filter-needs-attention"]');
+    expect(button().attributes('aria-pressed')).toBe('true');
+
+    await wrapper.get('[data-testid="filter-option-blocked"][data-value="true"]').setValue(true);
+    await flushPromises();
+    expect(button().attributes('aria-pressed')).toBe('false');
+  });
+
+  it('shows Needs attention off when Ready and Not ready are both ticked', async () => {
+    const { wrapper } = await mountView('/backlog?ready=false&blocked=false');
+    const button = () => wrapper.get('[data-testid="filter-needs-attention"]');
+
+    await wrapper.get('[data-testid="filter-option-ready"][data-value="true"]').setValue(true);
+    await flushPromises();
+    expect(button().attributes('aria-pressed')).toBe('false');
+  });
+
+  it('drops the anomalies filter of an old URL', async () => {
+    const { wrapper, backlogUrls } = await mountView('/backlog?anomalies=true&priority=high');
+    expect(params(backlogUrls[0])).toEqual(['priority=high']);
+    expect(wrapper.find('[data-testid="filter-anomalies"]').exists()).toBe(false);
   });
 
   it('sorts the backlog, keeps the sort in the URL and with the filters', async () => {

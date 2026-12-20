@@ -45,6 +45,7 @@ import {
   type ReadTask,
   type Unavailable,
 } from './sprint-tasks.js';
+import { createSprintTeams, type SprintTeams } from './sprint-teams.js';
 import { createSprintTimeReports, type SprintTimeReports } from './sprint-time.js';
 import type { ForgeProvider, RepositoryService } from './repositories.js';
 import {
@@ -271,13 +272,14 @@ export interface SprintServiceOptions {
 /**
  * Sprints: discovery from the `Sprint <N>` milestones of the followed repositories, the start of
  * a sprint, the addition of a task to the active sprint, the closing (`SprintClosing`), the check
- * of a closed sprint (`SprintConsistency`), and the capacity history and meeting report
- * (`SprintReports`).
+ * of a closed sprint (`SprintConsistency`), the capacity history and meeting report
+ * (`SprintReports`), and the teams found in the sprints of repositories without `teams`
+ * (`SprintTeams`).
  * Business refusals are returned, forge errors thrown. Every write re-reads the tasks from the
  * forge first: a preview is never trusted.
  */
 export interface SprintService
-  extends SprintClosing, SprintConsistency, SprintReports, SprintTimeReports {
+  extends SprintClosing, SprintConsistency, SprintReports, SprintTimeReports, SprintTeams {
   /** Every sprint of the followed repositories, grouped by number. */
   listSprints(): Promise<ListSprintsResult>;
   /**
@@ -576,6 +578,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     ...createSprintConsistency(context),
     ...reports,
     ...time,
+    ...createSprintTeams({ repositories, readSprints: () => readSprints({ cached: true }) }),
 
     async listSprints() {
       const { sprints, warnings, repoWarnings } = await readSprints();

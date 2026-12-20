@@ -245,10 +245,10 @@ async function addToSprint(): Promise<void> {
         >
           <label class="flex flex-col gap-1 text-[13px] font-medium">
             Reason (required)
-            <textarea
+            <input
               v-model="abandonReason"
-              rows="3"
-              class="rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-[13px] font-normal text-text"
+              type="text"
+              class="min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] font-normal text-text"
               data-testid="abandon-reason"
             />
           </label>

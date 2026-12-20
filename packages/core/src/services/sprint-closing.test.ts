@@ -241,6 +241,27 @@ describe('prepareClosing', () => {
     expect(result.tasks.every((item) => item.closing === null)).toBe(true);
   });
 
+  it('gives the type of each task, null without a single type label', async () => {
+    const { service } = setup({
+      api: [
+        issue(12, 'Typed', []),
+        issue(13, 'Two types', ['type:feature']),
+        issue(14, 'Untyped', [], { labels: ['sp:1'] }),
+      ],
+    });
+    const result = await service.prepareClosing();
+    if (!result.ok) throw new Error(result.message);
+    expect(
+      result.tasks
+        .filter((item) => item.ref.repo.path === 'acme/api')
+        .map((item) => [item.ref.number, item.type]),
+    ).toEqual([
+      [12, 'bugfix'],
+      [13, null],
+      [14, null],
+    ]);
+  });
+
   it('keeps the "no estimate" of an added comment, even when the task was estimated since', async () => {
     const { service } = setup({
       api: [
@@ -1233,6 +1254,26 @@ describe('time tracking', () => {
     expect(report.tasks.filter((item) => item.ref.repo.path === API.path)).toMatchObject([
       { ref: task(API, 1), trackedHours: 6.5 },
     ]);
+  });
+
+  it('writes the type read on the forge when a partial closing is retried', async () => {
+    const { service, github, gitlab } = example();
+    vi.spyOn(gitlab, 'updateMilestone').mockRejectedValueOnce(new Error('GitLab is down'));
+    await expect(service.close({ entries: ENTRIES })).rejects.toBeInstanceOf(
+      SprintCloseIncompleteError,
+    );
+
+    await github.removeLabels('acme/api', 1, ['type:feature']);
+    await github.addLabels('acme/api', 1, ['type:bugfix']);
+    expect(await service.close({ entries: [] })).toMatchObject({ ok: true });
+
+    const [api] = await github.listMilestones('acme/api');
+    expect(api?.description).toContain('| #1 | bugfix | robert |');
+    const report = await service.timeReport(4);
+    if (!report.ok) throw new Error(report.message);
+    expect(
+      report.tasks.find((item) => item.ref.number === 1 && item.ref.repo.path === API.path),
+    ).toMatchObject({ type: 'bugfix' });
   });
 
   it('keeps an explicit zero when the closing comment saves before its milestone', async () => {

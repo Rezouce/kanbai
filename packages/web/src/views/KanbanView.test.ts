@@ -505,6 +505,8 @@ describe('KanbanView', () => {
     expect(
       wrapper.findAll('[data-testid^="filter-toggle-"]').map((t) => t.attributes('data-testid')),
     ).toEqual(['filter-toggle-repo', 'filter-toggle-type', 'filter-toggle-assignee']);
+    // The Kanban has no Ready and Blocked filters: no Needs attention button either.
+    expect(wrapper.find('[data-testid="filter-needs-attention"]').exists()).toBe(false);
 
     await wrapper.get('[data-testid="filter-toggle-repo"]').trigger('click');
     await wrapper

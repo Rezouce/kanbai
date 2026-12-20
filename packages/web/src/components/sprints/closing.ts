@@ -110,6 +110,30 @@ export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number 
 }
 
 /**
+ * Done SP of the sprint as the capacity counts it, from what is typed: the planned tasks, and the
+ * Not planned ones apart. A task whose closing comment is posted counts with the Done SP it wrote;
+ * an empty field, one that is not a number or a negative one (refused at the closing) counts for
+ * nothing until it is corrected.
+ */
+export function doneTotals(
+  tasks: readonly ClosingTask[],
+  draftOf: (task: ClosingTask) => EntryDraft,
+): { plannedDoneSp: number; notPlannedDoneSp: number } {
+  let plannedDoneSp = 0;
+  let notPlannedDoneSp = 0;
+  for (const task of tasks) {
+    const done = task.closing === null ? entrySp(task, draftOf(task), 'done') : task.closing.doneSp;
+    if (done === null || done === undefined || done < 0) continue;
+    if (task.planned) plannedDoneSp += canonical(done);
+    else notPlannedDoneSp += canonical(done);
+  }
+  return {
+    plannedDoneSp: canonical(plannedDoneSp),
+    notPlannedDoneSp: canonical(notPlannedDoneSp),
+  };
+}
+
+/**
  * The comment field is shown as soon as the revised total typed differs from the estimate at
  * start. A task without estimate at start needs no comment, nor an Abandoned one: its reason is
  * already on the forge.

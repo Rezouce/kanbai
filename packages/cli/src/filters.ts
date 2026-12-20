@@ -42,7 +42,6 @@ export interface TaskFilterOptions {
   readonly unassigned?: boolean;
   readonly ready?: boolean;
   readonly blocked?: boolean;
-  readonly needsAttention?: boolean;
 }
 
 /** `--repo`, `--type`, `--untyped`, `--assignee`, `--unassigned`: the filters of the Kanban. */
@@ -95,7 +94,6 @@ export async function taskFilters(
   if (assignees.length > 0) filters.assignee = assignees;
   if (options.ready !== undefined) filters.ready = [options.ready];
   if (options.blocked !== undefined) filters.blocked = [options.blocked];
-  if (options.needsAttention === true) filters.anomaliesOnly = true;
   return filters;
 }
 

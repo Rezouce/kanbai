@@ -114,8 +114,8 @@ be assigned to (`kanbai assign`).
 
 ### `kanbai team [<key>] [--clear]`
 
-Shows the team of the user, sets it with `<key>` (a team key of the `teams` of `.kanbai.yaml`,
-lowercase kebab-case), or removes it with `--clear`; `<key>` and `--clear` together exit 2. Only
+Shows the team of the user, sets it with `<key>` (lowercase kebab-case: a team key of the `teams`
+of a `.kanbai.yaml`, or a team whose sprint milestones run in repositories without `teams`), or removes it with `--clear`; `<key>` and `--clear` together exit 2. Only
 the configuration file changes. In a repository shared by several teams, the backlog, `list` and
 the sprints then show the tasks and the sprints of that team (see Teams in
 [forge-conventions.md](forge-conventions.md)). `TeamOutput`: `{ team: string | null }`. Refused
@@ -136,7 +136,7 @@ interface AvailableTasksOutput {
 }
 ```
 
-### `kanbai backlog [--repo …] [--type …] [--untyped] [--priority …] [--status …] [--assignee …] [--unassigned] [--ready | --no-ready] [--blocked | --no-blocked] [--needs-attention] [--sort …]`
+### `kanbai backlog [--repo …] [--type …] [--untyped] [--priority …] [--status …] [--assignee …] [--unassigned] [--ready | --no-ready] [--blocked | --no-blocked] [--sort …]`
 
 Every open task of every readable followed repository, in backlog order unless `--sort` says otherwise, without the tasks of
 other teams (see `kanbai team`), with the filters of the backlog screen of the web UI. `--repo`, `--type`, `--priority`, `--status` and `--assignee` can be
@@ -147,8 +147,8 @@ values (the "No type" choice of the UI), `--unassigned` adds the unassigned task
 host of the repositories in scope, as with `gh --assignee @me`, matched on the repositories of
 that host only; a host where your user cannot be
 read is left out, and the command fails only when no host answers). `--priority`: `critical`, `high`, `normal`, `low`.
-`--status`: `todo`, `in-progress` (the backlog holds open tasks only). `--needs-attention` keeps
-the tasks with an anomaly. `--sort`, the sort choices of the backlog screen: `priority` (backlog
+`--status`: `todo`, `in-progress` (the backlog holds open tasks only). The Needs attention button of
+the backlog screen is `--no-ready --no-blocked`. `--sort`, the sort choices of the backlog screen: `priority` (backlog
 order, the default), `newest` or `oldest` (creation date), `recently-updated` or
 `least-recently-updated` (date of the last change on the forge); ties of a date sort stay in
 backlog order. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.

@@ -125,6 +125,9 @@ export const STATUS_TONES: Readonly<Record<TaskStatus, PillTone>> = {
   abandoned: 'neutral',
 };
 
+/** Every status a task can have, derived from `STATUS_TONES` so a new status cannot be missed. */
+export const TASK_STATUSES: readonly TaskStatus[] = Object.keys(STATUS_TONES) as TaskStatus[];
+
 /** "Open on GitHub" / "Open on GitLab". */
 export function forgeLinkLabel(repo: RepoRef): string {
   return `Open on ${FORGE_NAMES[repo.forge]}`;

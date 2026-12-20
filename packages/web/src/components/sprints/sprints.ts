@@ -2,7 +2,7 @@ import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery } from 'vue-router';
 import type { ApiClient } from '../../api.js';
 import { repoHostPath, type RepoRef } from '../repositories/repositories.js';
-import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../task/task.js';
+import { STATUS_LABELS, STATUS_TONES, TASK_STATUSES, type TaskStatus } from '../task/task.js';
 import type { PillTone } from '../ui/pill.js';
 
 type SprintEndpoint = ApiClient['api']['sprints'][':number{[1-9][0-9]*}'];
@@ -140,14 +140,9 @@ export interface ReportFilters {
 
 export type ReportFilterKey = keyof ReportFilters;
 
-export const REPORT_FILTER_KEYS: readonly ReportFilterKey[] = [
-  'repo',
-  'type',
-  'assignee',
-  'status',
-];
+const REPORT_FILTER_KEYS: readonly ReportFilterKey[] = ['repo', 'type', 'assignee', 'status'];
 
-export const REPORT_STATUSES: readonly TaskStatus[] = ['todo', 'in-progress', 'done', 'abandoned'];
+export const REPORT_STATUSES: readonly TaskStatus[] = TASK_STATUSES;
 
 function single(value: LocationQuery[string] | undefined): string | undefined {
   const first = Array.isArray(value) ? value[0] : value;

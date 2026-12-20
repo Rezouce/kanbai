@@ -40,7 +40,7 @@ export function byColumn(items: readonly KanbanItem[]): Record<ColumnKey, Kanban
 }
 
 /** The filters the Kanban offers: repository, type, assignee. Its columns are the statuses. */
-export const KANBAN_FILTER_KEYS = ['repo', 'type', 'assignee'] as const;
+const KANBAN_FILTER_KEYS = ['repo', 'type', 'assignee'] as const;
 
 /**
  * The drop-downs of the Kanban filters: those of the backlog for `KANBAN_FILTER_KEYS`, with the

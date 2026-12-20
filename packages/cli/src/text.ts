@@ -1,5 +1,6 @@
 import {
   formatStoryPoints,
+  HOUR_MS,
   statusDisplayName,
   trackedMs,
   type BacklogItem,
@@ -8,6 +9,7 @@ import {
   type PendingReview,
   type RepoRef,
   type RepoWarning,
+  type StoryPoints,
   type TaskDetail,
 } from '@kanbai/core';
 
@@ -53,6 +55,11 @@ export function formatRepoList(repos: readonly FollowedRepository[]): string {
     .join('');
 }
 
+/** Formats story points for text output (`3 SP`), or `-` when unset. */
+export function formatSp(value: StoryPoints | null): string {
+  return value === null ? '-' : `${formatStoryPoints(value)} SP`;
+}
+
 /** One line per task: reference, status, flags, type, priority, estimate, assignee, title. */
 export function formatItems(items: readonly BacklogItem[]): string {
   if (items.length === 0) return 'No tasks.\n';
@@ -62,7 +69,7 @@ export function formatItems(items: readonly BacklogItem[]): string {
     flags(item),
     item.type ?? '-',
     item.priority,
-    item.estimate === null ? '-' : `${formatStoryPoints(item.estimate)} SP`,
+    formatSp(item.estimate),
     item.assignee === null ? '-' : `@${item.assignee.login}`,
     item.title,
   ]);
@@ -141,7 +148,7 @@ export function formatTask(task: TaskDetail): string {
     `type: ${task.type ?? '-'}`,
     ...(task.team === null ? [] : [`team: ${task.team}`]),
     `priority: ${task.priority}`,
-    `estimate: ${task.estimate === null ? '-' : `${formatStoryPoints(task.estimate)} SP`}`,
+    `estimate: ${formatSp(task.estimate)}`,
     ...(task.blocked ? ['blocked'] : []),
     ...(task.ready ? ['ready'] : []),
   ];
@@ -150,7 +157,7 @@ export function formatTask(task: TaskDetail): string {
   lines.push(`Milestone: ${task.milestone ?? '-'}`);
   const tracked = trackedMs(task.timeTracking.intervals, null, new Date().toISOString());
   lines.push(
-    `Time tracked: ${formatDuration(tracked / 3_600_000)}${task.timeTracking.running ? ' (running)' : ''}`,
+    `Time tracked: ${formatDuration(tracked / HOUR_MS)}${task.timeTracking.running ? ' (running)' : ''}`,
   );
   lines.push(
     task.ready

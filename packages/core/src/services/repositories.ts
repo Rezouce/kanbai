@@ -15,6 +15,7 @@ import {
   errorMessage,
   groupByHost,
   ignoreRejection,
+  normalizeRepoPath,
   refusal,
   repoKey,
   sameRepo,
@@ -311,7 +312,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   return {
     async follow(request) {
       const host = normalizeHost(request.host);
-      const path = normalizePath(request.path);
+      const path = normalizeRepoPath(request.path);
       if (!isForgeHost(host)) {
         return refusal('invalid-host', invalidHostMessage(host), { host: redactHost(host) });
       }
@@ -532,8 +533,4 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
 
 function normalizeHost(host: string): string {
   return host.trim().toLowerCase();
-}
-
-function normalizePath(path: string): string {
-  return path.trim().replace(/^\/+|\/+$/g, '');
 }

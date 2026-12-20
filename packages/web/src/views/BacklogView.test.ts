@@ -439,9 +439,11 @@ describe('BacklogView', () => {
     expect(banner.get('[data-testid="repo-warnings-link"]').attributes('href')).toBe(
       '/repositories',
     );
-    expect(wrapper.findAll('[data-testid="task-warning"]').map((w) => w.text())).toEqual([
+    const taskWarnings = wrapper.findAll('[data-testid="task-warning"]');
+    expect(taskWarnings.map((w) => w.text())).toEqual([
       'acme/api#12: the ready label could not be updated.',
     ]);
+    expect(taskWarnings[0]?.element.closest('[role="status"]')).not.toBeNull();
   });
 
   it('shows no repository banner when every repository is read', async () => {

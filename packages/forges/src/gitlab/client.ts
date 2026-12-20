@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import type { RetryOptions } from '../retry.js';
 import { createTimedReads } from '../timed-reads.js';
-import { byCreation, type FetchLike } from '../forge-http.js';
+import { byCreation, issueKey, type FetchLike } from '../forge-http.js';
 import { createGitLabBundles } from './bundles.js';
 import {
   commentOf,
@@ -198,10 +198,8 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
    * notes of a read still kept. A write by this client forgets them.
    */
   const notesRead = createTimedReads<GitLabNote[]>(NOTES_TTL_MS);
-  const notesKey = (path: string, number: number): string =>
-    `${path.toLowerCase()}#${String(number)}`;
   function forgetNotes(path: string, number: number): void {
-    notesRead.forget(notesKey(path, number));
+    notesRead.forget(issueKey(path, number));
   }
   function issueNotes(
     path: string,
@@ -213,7 +211,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         sort: 'asc',
         order_by: 'created_at',
       });
-    const key = notesKey(path, number);
+    const key = issueKey(path, number);
     return fresh ? notesRead.renew(key, load) : notesRead.read(key, load);
   }
 

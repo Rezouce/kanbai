@@ -21,7 +21,6 @@ import type { FollowedRepository } from '../components/repositories/repositories
 import TakeOverDialog from '../components/task/TakeOverDialog.vue';
 import { assigneesOf, taskEndpoint, taskParam, taskPath } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
-import AppIcon from '../components/ui/AppIcon.vue';
 import AppLinkButton from '../components/ui/AppLinkButton.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
@@ -248,22 +247,11 @@ function clearFilters(): void {
   <div class="flex flex-col gap-4" data-testid="view-kanban">
     <BacklogFilterBar v-model="filters" :groups="groups" />
 
-    <ul
-      v-if="sprintWarnings.length > 0"
-      role="status"
-      class="m-0 flex list-none flex-col gap-1 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+    <WarningList
+      :warnings="sprintWarnings"
+      item-testid="sprint-warning"
       data-testid="sprint-warnings"
-    >
-      <li
-        v-for="(warning, index) in sprintWarnings"
-        :key="index"
-        class="flex items-start gap-2"
-        data-testid="sprint-warning"
-        :data-code="warning.code"
-      >
-        <AppIcon name="alert" class="mt-0.5 shrink-0" />{{ warning.message }}
-      </li>
-    </ul>
+    />
     <WarningList :warnings="repoWarnings" item-testid="repo-warning" data-testid="repo-warnings">
       <RouterLink to="/repositories" class="font-semibold text-warning-text"
         >Open Repositories</RouterLink

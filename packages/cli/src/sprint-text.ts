@@ -1,12 +1,4 @@
-import {
-  STATUSES,
-  formatStoryPoints,
-  sprintName,
-  statusDisplayName,
-  type RepoRef,
-  type StoryPoints,
-  type TaskRef,
-} from '@kanbai/core';
+import { STATUSES, sprintName, statusDisplayName, type RepoRef, type TaskRef } from '@kanbai/core';
 import type {
   SprintCapacityOutput,
   SprintCheckOutput,
@@ -15,19 +7,15 @@ import type {
   SprintShowOutput,
   SprintTimeOutput,
 } from './output.js';
-import { formatDuration, formatItems, repoHostPath, table } from './text.js';
+import { formatDuration, formatItems, formatSp, repoHostPath, table } from './text.js';
 
 /*
  * Text output of `kanbai sprint …`, for humans. Agents should use `--json`: this format may change.
  */
 
 /** `<host>/<path>#<number>`: a reference every command resolves, whatever else is followed. */
-export function fullRef(ref: TaskRef): string {
+function fullRef(ref: TaskRef): string {
   return `${repoHostPath(ref.repo)}#${String(ref.number)}`;
-}
-
-function sp(value: StoryPoints | null): string {
-  return value === null ? '-' : `${formatStoryPoints(value)} SP`;
 }
 
 function repos(list: readonly { readonly repo: RepoRef }[]): string {
@@ -69,14 +57,13 @@ export function formatSprintBoard(output: SprintShowOutput): string {
 }
 
 function capacityLine(capacity: SprintCapacityOutput): string {
-  if (capacity.sprints.length === 0) return 'Capacity: no closed sprint yet.';
   const values = capacity.sprints.map(
-    (sprint) => `sprint ${String(sprint.sprint)}: ${sp(sprint.plannedDoneSp)}`,
+    (sprint) => `sprint ${String(sprint.sprint)}: ${formatSp(sprint.plannedDoneSp)}`,
   );
   const average =
     capacity.sprints.reduce((sum, sprint) => sum + sprint.plannedDoneSp, 0) /
     capacity.sprints.length;
-  return `Capacity: ${values.join(', ')} (average ${sp(Math.round(average * 100) / 100)}).`;
+  return `Capacity: ${values.join(', ')} (average ${formatSp(Math.round(average * 100) / 100)}).`;
 }
 
 export function formatCapacity(capacity: SprintCapacityOutput): string {
@@ -84,8 +71,8 @@ export function formatCapacity(capacity: SprintCapacityOutput): string {
   const rows = capacity.sprints.map((sprint) => [
     `Sprint ${String(sprint.sprint)}`,
     `closed ${sprint.closedOn ?? '-'}`,
-    `planned Done ${sp(sprint.plannedDoneSp)}`,
-    `Not planned Done ${sp(sprint.notPlannedDoneSp)}`,
+    `planned Done ${formatSp(sprint.plannedDoneSp)}`,
+    `Not planned Done ${formatSp(sprint.notPlannedDoneSp)}`,
   ]);
   return table(rows) + capacityLine(capacity) + '\n';
 }
@@ -138,7 +125,7 @@ export function formatReport(report: SprintReportOutput): string {
       '',
       `${fullRef(row.ref)} · ${row.title}`,
       `  ${row.planned ? 'Planned' : 'Not planned'} · ${statusDisplayName(row.statusAtStart)} → ${end} (expected ${statusDisplayName(row.expectedStatus)})`,
-      `  Estimate at start ${sp(row.estimatedSpAtStart)} · planned ${sp(row.plannedSp)} · done ${sp(row.doneSp)} · remaining ${sp(row.remainingSp)} · revised ${sp(row.revisedTotal)}`,
+      `  Estimate at start ${formatSp(row.estimatedSpAtStart)} · planned ${formatSp(row.plannedSp)} · done ${formatSp(row.doneSp)} · remaining ${formatSp(row.remainingSp)} · revised ${formatSp(row.revisedTotal)}`,
       `  Type ${row.type ?? '-'} · ${row.assignee === null ? 'unassigned' : `@${row.assignee}`}`,
     );
     for (const comment of row.comments) {

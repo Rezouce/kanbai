@@ -12,8 +12,8 @@ export interface TrackedPeriod {
 const HOUR_MS = 3_600_000;
 
 /** Working hours, local time, like the server (`WORKDAY_START_HOUR`, `WORKDAY_END_HOUR`). */
-export const WORKDAY_START_HOUR = 9;
-export const WORKDAY_END_HOUR = 17;
+const WORKDAY_START_HOUR = 9;
+const WORKDAY_END_HOUR = 17;
 
 /**
  * Milliseconds between `from` and `to` (epoch milliseconds) in working hours: Monday to Friday,

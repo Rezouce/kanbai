@@ -11,7 +11,9 @@ import SaveStatus from '../ui/SaveStatus.vue';
 import {
   STATUS_LABELS,
   STATUS_TONES,
+  TASK_STATUSES,
   taskEndpoint,
+  taskParam,
   type TaskBody,
   type TaskStatus,
 } from '../task/task.js';
@@ -36,18 +38,12 @@ const emit = defineEmits<{
   saving: [saving: boolean];
 }>();
 
-const STATUSES: readonly TaskStatus[] = ['todo', 'in-progress', 'done', 'abandoned'];
 const ABANDON_CONSEQUENCES = [
   'KanbAI posts the reason as a comment, adds the abandoned label and closes the issue as not planned.',
   'The sprint closing then counts it as not Done.',
 ];
 
 const { send } = useApi();
-
-function param() {
-  const { repo, number } = props.task.ref;
-  return { host: repo.host, path: repo.path, number: String(number) };
-}
 
 /** Reason typed in the Abandon dialog. */
 const abandonReason = ref('');
@@ -60,15 +56,16 @@ const abandonDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 function write(status: TaskStatus) {
   return (api: ApiClient) => {
     const endpoint = taskEndpoint(api);
+    const param = taskParam(props.task.ref);
     switch (status) {
       case 'todo':
-        return endpoint.todo.$post({ param: param() });
+        return endpoint.todo.$post({ param });
       case 'in-progress':
-        return endpoint.start.$post({ param: param(), json: { keepAssignee: true } });
+        return endpoint.start.$post({ param, json: { keepAssignee: true } });
       case 'done':
-        return endpoint.done.$post({ param: param() });
+        return endpoint.done.$post({ param });
       case 'abandoned':
-        return endpoint.abandon.$post({ param: param(), json: { reason: confirmedReason } });
+        return endpoint.abandon.$post({ param, json: { reason: confirmedReason } });
     }
   };
 }
@@ -123,7 +120,7 @@ async function abandon(): Promise<void> {
           :data-status="status.value.value"
           @change="onChange"
         >
-          <option v-for="choice in STATUSES" :key="choice" :value="choice">
+          <option v-for="choice in TASK_STATUSES" :key="choice" :value="choice">
             {{ STATUS_LABELS[choice] }}
           </option>
         </select>

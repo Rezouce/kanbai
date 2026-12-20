@@ -288,6 +288,23 @@ describe('kanbai serve update check', () => {
     await vi.waitFor(() => expect(result.stderr()).toContain(INSTALL));
   });
 
+  it('keeps serving when the runtime has no fetch at all', async () => {
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', undefined);
+    const result = start(
+      ['--port', '0', '--no-open'],
+      {},
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    await settled();
+    vi.unstubAllGlobals();
+    expect(globalThis.fetch).toBe(realFetch);
+    expect((await fetch(`${String(result.server()?.url)}/api/health`)).status).toBe(200);
+    expect(result.stderr()).toBe('');
+  });
+
   it('returns and serves before GitHub answers', async () => {
     let answer: (response: Response) => void = () => undefined;
     const pending = vi.fn<typeof fetch>(

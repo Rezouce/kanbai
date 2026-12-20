@@ -74,7 +74,11 @@ describe('updateNotice', () => {
     const missing = notice(
       '0.2.0',
       '0.1.0',
-      `Its package is not attached yet: see ${RELEASES}/tag/v0.2.0, or build that version from the sources: git clone --branch v0.2.0 https://github.com/Rezouce/kanbai.git, then the build steps of its README.`,
+      [
+        `Its package is not attached yet: see ${RELEASES}/tag/v0.2.0. To build that version from the sources, run:`,
+        '  git clone --branch v0.2.0 https://github.com/Rezouce/kanbai.git',
+        'then follow the build steps of its README.',
+      ].join('\n'),
     );
     for (const assets of [
       [],

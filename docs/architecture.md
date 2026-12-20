@@ -205,42 +205,44 @@ Implemented in `packages/server/src/`:
   checks it, and the build fails when the bundle would import or inline anything else
   (`deps.onlyImport`, `deps.onlyBundle`). `publishConfig.exports` drops the `@kanbai/source`
   condition from the published manifest.
-- `pnpm smoke` (`scripts/smoke.js`, after `pnpm build`, also run by CI): runs
-  `scripts/release-check.js` (a stable version passes on its own tag and fails on another one, a
-  pre-release fails on its own tag), packs `kanbai` as `kanbai.tgz`, installs it with
-  `npm install --global` into a temporary prefix, checks that it ships `LICENSE` and
-  `dist/web/THIRD-PARTY-LICENSES.md`, runs `kanbai --version` and `kanbai help agents`, then
-  `kanbai serve --no-open` on a free port with `KANBAI_FORGE=fake`, fetches `/`, a script of the
-  web app and `/api/health`, and stops it. Last, it runs `kanbai serve` on the real forge with an
-  empty configuration and GitHub's answer (a newer version) replaced by a preloaded module
-  (`NODE_OPTIONS=--import`), and waits for the update notice (none for a pre-release); then
-  again with a late answer and stderr closed by the reader, and checks that the server still
-  answers. pnpm and npm run with no shell when their JavaScript entry or pnpm's own executable is
-  found, through the shell otherwise. It needs the npm registry, for the dependencies. With
-  `KANBAI_RELEASE_DIR`, it copies the `kanbai.tgz` that passed every check there.
+- `pnpm smoke` (`scripts/smoke.js`, after `pnpm build`, also run by CI): packs `kanbai` as
+  `kanbai.tgz`, installs it with `npm install --global` into a temporary prefix, checks that it
+  ships `LICENSE` and `dist/web/THIRD-PARTY-LICENSES.md`, runs `kanbai --version` and
+  `kanbai help agents`, then `kanbai serve --no-open` on a free port with `KANBAI_FORGE=fake`,
+  fetches `/`, a script of the web app and `/api/health`, and stops it. Last, it runs
+  `kanbai serve` on the real forge with an empty configuration and GitHub's answer (a newer
+  version) replaced by a preloaded module (`NODE_OPTIONS=--import`), and waits for the update
+  notice (none for a pre-release); then again with a late answer and stderr closed by the reader,
+  and checks that the server still answers. pnpm and npm run with no shell when their JavaScript
+  entry or pnpm's own executable is found, through the shell otherwise. It needs the npm
+  registry, for the dependencies. With `KANBAI_RELEASE_DIR`, it copies the `kanbai.tgz` that
+  passed every check there.
 - Versions (`packages/cli/src/version.ts`): `readVersion`, `parseReleaseVersion` (`x.y.z`),
-  `compareVersions` and `tagRefusal`. It imports only Node and uses erasable types, so the
-  release scripts import the `.ts` file directly (Node type stripping), with no build.
+  `compareVersions`, `tagRefusal` and `RELEASE_PACKAGE` (`kanbai.tgz`, the one file a release
+  attaches). It imports only Node and uses erasable types, so the release scripts import the
+  `.ts` file directly (Node type stripping), with no build.
 - Releases (`.github/workflows/release.yml`): set the version in `packages/cli/package.json`,
-  merge it, then push the tag `v<version>` on that commit. Only stable versions are released:
-  the version must be one `kanbai serve` compares (`x.y.z`; a pre-release would otherwise become
-  the latest release) and the tag `v<version>` (`scripts/release-check.js`). The workflow calls
-  the CI workflow (`workflow_call`), whose token is read-only: on a tag it checks the tag first,
-  and keeps the `kanbai.tgz` that `pnpm smoke` tested as an artifact (30 days, as long as a
-  failed job can be re-run). Only the `publish` job may write. It checks out two files
-  (`scripts/publish-release.js`, `packages/cli/src/version.ts`), installs nothing, and gives
-  `GH_TOKEN` to its last step only; the actions of both jobs are pinned to a commit. Releases
-  run one at a time, in push order (`concurrency` with `queue: max`: up to 100 waiting runs; past
-  that, GitHub cancels the oldest waiting one, to re-run by hand). `publish-release.js` refuses a
-  tag that does not point to the tested commit, before the upload and again before publishing. It
-  publishes only a file named `kanbai.tgz`. It creates the release as a draft with that file and
-  generated notes (a re-run puts its own tested file in the draft it finds, and stops with success
-  when the release is already public with its package), checks that the file is uploaded, then
-  publishes it, marked "Latest" only when it is newer than every published stable release (all the
-  pages of the list). A draft is never the latest release, so
-  `releases/latest/download/kanbai.tgz` (the README's install command) never points at a
-  release without its package. `packages/cli/src/publish-release.test.ts` runs the script
-  against a fake `gh`, and checks that the workflows hand the tested file to it. Enabled on the
+  merge it, then push the tag `v<version>` on that commit. Only stable versions are released, as
+  ordinary GitHub releases: the version must be one `kanbai serve` compares (`x.y.z`) and the tag
+  `v<version>` (`scripts/release-check.js`). The workflow calls the CI workflow
+  (`workflow_call`), whose token is read-only: on a tag it checks the tag before installing
+  anything, and keeps the `kanbai.tgz` that `pnpm smoke` tested as an artifact (30 days, as long
+  as a failed job can be re-run). Only the `publish` job may write, and it installs nothing: its
+  actions are pinned to a commit, its checkout fetches two files (`scripts/publish-release.js`,
+  `packages/cli/src/version.ts`) with the job's token and does not keep it, and its last step
+  gets the token as `GH_TOKEN`. Publish jobs run one at a time, in the order they reach the queue
+  (`concurrency` with `queue: max`: up to 100 waiting; past that, GitHub cancels the new
+  arrival, whose run is re-run by hand). `publish-release.js` publishes only a file named
+  `kanbai.tgz` that holds the kanbai package of the tag's version. It refuses a tag that does
+  not lead to the tested commit, before the upload and again before publishing. It creates the
+  release as a draft with that file and generated notes (a re-run puts its own file in the draft
+  it finds), checks that the draft's file has the tested file's sha256 digest, then publishes it
+  as a stable release, marked "Latest" only when it is newer than every published stable release
+  (all the pages of the list). A re-run on a release already public with the same file stops with
+  success; without it, the job fails and says how to fix it. A draft is never the latest release,
+  so `releases/latest/download/kanbai.tgz` (the README's install command) never points at a
+  release without its package. `packages/cli/src/publish-release.test.ts` runs both scripts
+  against a fake `gh`, and checks that the workflows hand the tested file to them. Enabled on the
   repository: a tag ruleset that forbids moving or deleting `v*` tags, and immutable releases, so
   that a published package can never be replaced.
 - Update check (`packages/cli/src/update-check.ts`, the request in

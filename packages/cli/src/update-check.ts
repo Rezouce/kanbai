@@ -1,10 +1,8 @@
 import { fetchLatestRelease } from '@kanbai/forges';
-import { compareVersions, parseReleaseVersion } from './version.js';
+import { compareVersions, parseReleaseVersion, RELEASE_PACKAGE } from './version.js';
 
 const RELEASES_REPO = 'Rezouce/kanbai';
 const UPDATE_CHECK_TIMEOUT_MS = 3000;
-/** The one package each release attaches (`scripts/smoke.js` makes it). */
-const PACKAGE_ASSET = 'kanbai.tgz';
 /** The running server keeps the old version until it is started again. */
 const RESTART = 'Then stop kanbai serve (Ctrl+C) and start it again.';
 
@@ -33,8 +31,12 @@ export async function updateNotice(
 
   const base = `https://github.com/${RELEASES_REPO}/releases`;
   const tag = encodeURIComponent(release.tag);
-  const how = release.files.includes(PACKAGE_ASSET)
-    ? `Install it with: npm install --global ${base}/download/${tag}/${PACKAGE_ASSET}`
-    : `Its package is not attached yet: see ${base}/tag/${tag}, or build that version from the sources: git clone --branch ${release.tag} https://github.com/${RELEASES_REPO}.git, then the build steps of its README.`;
+  const how = release.files.includes(RELEASE_PACKAGE)
+    ? `Install it with: npm install --global ${base}/download/${tag}/${RELEASE_PACKAGE}`
+    : [
+        `Its package is not attached yet: see ${base}/tag/${tag}. To build that version from the sources, run:`,
+        `  git clone --branch ${release.tag} https://github.com/${RELEASES_REPO}.git`,
+        'then follow the build steps of its README.',
+      ].join('\n');
   return `A new version of KanbAI is available: ${latest.join('.')} (you have ${current}).\n${how}\n${RESTART}\n`;
 }

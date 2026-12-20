@@ -1,5 +1,5 @@
 /*
- * Smoke test of the published package and of the tag check, run by `pnpm smoke` after
+ * Smoke test of the published package, run by `pnpm smoke` after
  * `pnpm build`, and by CI. Nothing is published, nothing reaches GitHub, and the user's
  * configuration is left alone. The installed package's dependencies come from the npm registry,
  * as for a user.
@@ -25,12 +25,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { parseReleaseVersion, readVersion } from '../packages/cli/src/version.ts';
+import { parseReleaseVersion, readVersion, RELEASE_PACKAGE } from '../packages/cli/src/version.ts';
 
 const run = promisify(execFile);
 const WINDOWS = process.platform === 'win32';
 const CLI_DIR = fileURLToPath(new URL('../packages/cli/', import.meta.url));
-const SCRIPTS_DIR = fileURLToPath(new URL('./', import.meta.url));
 const SERVE_TIMEOUT_MS = 30_000;
 
 async function main() {
@@ -46,13 +45,11 @@ async function main() {
     await mkdir(packDir);
     await mkdir(prefix);
 
-    await checkReleaseTag(version, work);
-
     step(`pnpm pack (kanbai ${version}), as kanbai.tgz`);
     await command(...tool('pnpm', ['pack', '--pack-destination', packDir]), { cwd: CLI_DIR });
     const packed = await readdir(packDir);
     if (packed.join() !== `kanbai-${version}.tgz`) fail(`pnpm pack wrote: ${packed.join(', ')}.`);
-    const tarball = join(packDir, 'kanbai.tgz');
+    const tarball = join(packDir, RELEASE_PACKAGE);
     await rename(join(packDir, packed[0]), tarball);
 
     step('npm install --global --prefix <temp> kanbai.tgz');
@@ -163,34 +160,12 @@ ${guide}`);
 
     if (process.env.KANBAI_RELEASE_DIR) {
       await mkdir(process.env.KANBAI_RELEASE_DIR, { recursive: true });
-      await copyFile(tarball, join(process.env.KANBAI_RELEASE_DIR, 'kanbai.tgz'));
+      await copyFile(tarball, join(process.env.KANBAI_RELEASE_DIR, RELEASE_PACKAGE));
       console.log(`\n  kanbai.tgz copied to ${process.env.KANBAI_RELEASE_DIR}.`);
     }
     step('Smoke test passed.');
   } finally {
     await rm(work, { recursive: true, force: true, maxRetries: 5 });
-  }
-}
-
-async function checkReleaseTag(version, work) {
-  const check = join(SCRIPTS_DIR, 'release-check.js');
-  const stable = parseReleaseVersion(version) !== null;
-  const refusals = stable
-    ? [[`v${version}.1`, `The tag v${version}.1 is not v${version}`]]
-    : [[`v${version}`, `The package version ${version} is not x.y.z`]];
-  if (stable) {
-    step(`node scripts/release-check.js check v${version}`);
-    await command(process.execPath, [check, 'check', `v${version}`], { cwd: work });
-  }
-  for (const [tag, reason] of refusals) {
-    step(`node scripts/release-check.js check ${tag}: refused`);
-    const refused = await run(process.execPath, [check, 'check', tag]).then(
-      () => null,
-      (error) => error,
-    );
-    if (refused?.code !== 1 || !refused.stderr.includes(reason)) {
-      fail(`release-check.js did not refuse ${tag}: ${refused?.stderr ?? 'exit 0'}`);
-    }
   }
 }
 
@@ -293,7 +268,7 @@ async function withServer(kanbai, cwd, env, check) {
 function githubReleasePreload(version, delayMs) {
   return `
 const realFetch = globalThis.fetch;
-const release = { tag_name: 'v${version}', assets: [{ name: 'kanbai.tgz', state: 'uploaded' }] };
+const release = { tag_name: 'v${version}', assets: [{ name: '${RELEASE_PACKAGE}', state: 'uploaded' }] };
 globalThis.fetch = (input, init) =>
   String(input) === 'https://api.github.com/repos/Rezouce/kanbai/releases/latest'
     ? new Promise((resolve) => setTimeout(() => resolve(Response.json(release)), ${delayMs}))

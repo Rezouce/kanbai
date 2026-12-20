@@ -124,12 +124,21 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
   return { json, help, path };
 }
 
+/** The version of the package, or `unknown` when its package.json cannot be read (a copied bundle). */
+function packageVersion(): string {
+  try {
+    return readVersion();
+  } catch {
+    return 'unknown';
+  }
+}
+
 /**
  * Builds the `kanbai` program. Errors are thrown out of `parseAsync` (commander's included,
  * through `exitOverride`); `runCli` maps them to exit codes.
  */ export function createProgram(
   runtime: CliRuntime,
-  version = readVersion(),
+  version = packageVersion(),
   mode: JsonMode = { json: false },
 ): Command {
   const context = createCommandContext(runtime);
@@ -179,19 +188,14 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
 Press Ctrl+C to stop.
 `,
       );
-      // In the background, once the server listens: the command does not wait for GitHub. Not
-      // on the fake forge (tests, demos: no network), nor with --json, whose stderr carries only
-      // an error document.
+      // Not on the fake forge (tests, demos: no network), nor with --json, whose stderr carries
+      // only an error document. The notice is a hint: any failure drops it.
       if (services.mode === 'real' && options.json !== true) {
-        // A server closed before GitHub answers aborts the request, and gets no notice.
-        void updateNotice(version, runtime.serve?.fetch, server.closed).then((notice) => {
-          if (notice === null || server.closed.aborted) return;
-          try {
-            runtime.stderr(notice);
-          } catch {
-            // stderr closed since (a caller that stopped): the notice is dropped.
-          }
-        });
+        void updateNotice(version, runtime.serve?.fetch, server.closing)
+          .then((notice) => {
+            if (notice !== null && !server.closing.aborted) runtime.stderr(notice);
+          })
+          .catch(() => undefined);
       }
     });
 

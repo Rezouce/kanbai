@@ -4,6 +4,9 @@ import { readFileSync } from 'node:fs';
 
 export type ReleaseVersion = readonly [number, number, number];
 
+/** The one file each release attaches: the README's link and `kanbai serve` download it. */
+export const RELEASE_PACKAGE = 'kanbai.tgz';
+
 /** The version of the `kanbai` package, from its package.json (one level above src/ and dist/). */
 export function readVersion(): string {
   const manifest: unknown = JSON.parse(

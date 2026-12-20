@@ -411,9 +411,15 @@ Install it with: npm install --global https://github.com/Rezouce/kanbai/releases
 Then stop kanbai serve (Ctrl+C) and start it again.
 ```
 
-When the release has no package uploaded, the second line gives its page and how to build that
-version from the sources instead:
-`Its package is not attached yet: see https://github.com/Rezouce/kanbai/releases/tag/v0.2.0, or build that version from the sources: git clone --branch v0.2.0 https://github.com/Rezouce/kanbai.git, then the build steps of its README.`
+When the release has no package uploaded, the install line gives way to its page and the command
+that fetches that version's sources, on a line of its own:
+
+```text
+Its package is not attached yet: see https://github.com/Rezouce/kanbai/releases/tag/v0.2.0. To build that version from the sources, run:
+  git clone --branch v0.2.0 https://github.com/Rezouce/kanbai.git
+then follow the build steps of its README.
+```
+
 The check runs in the background once the URL is printed: the command does not wait for it. It
 waits 3 seconds at most and prints nothing when GitHub cannot be reached.
 

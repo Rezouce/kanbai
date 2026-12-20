@@ -7,26 +7,26 @@ on:
 permissions:
   contents: read
 
-# One release at a time, in push order: each sees the releases the previous ones published, and
-# an older version pushed late does not take "Latest" from a newer one. `queue: max` keeps every
-# waiting run (up to 100) instead of cancelling all but the last one.
-concurrency:
-  group: release
-  cancel-in-progress: false
-  queue: max
-
 jobs:
   # Its token is read-only: the dependencies run there.
   checks:
     uses: ./.github/workflows/ci.yml
 
-  # The only job that can write. Its actions are pinned to a commit and never see the token,
-  # which only the publish step gets; that step installs nothing.
+  # The only job that can write, and it installs nothing. Its actions are pinned to a commit. The
+  # checkout uses the job's token to fetch two files and does not keep it; the last step gets it
+  # as GH_TOKEN.
   publish:
     needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # One publication at a time, in the order the jobs reach the queue (`queue: max` keeps up to
+    # 100 waiting ones instead of cancelling all but the last). The order does not matter: each
+    # one marks itself "Latest" only when no published release is newer.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+      queue: max
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

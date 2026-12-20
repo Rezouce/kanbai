@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue';
 import { useApi } from '../../composables/useApi.js';
+import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useTeam } from '../../composables/useTeam.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
-import { repoHostPath, repoKey, type FollowedRepository, type RepoRef } from './repositories.js';
+import {
+  repoHostPath,
+  repoKey,
+  type FollowedRepository,
+  type RepoRef,
+  type SprintTeam,
+} from './repositories.js';
 
 /**
  * "Your team": the team whose tasks and sprints the screens show in repositories shared by
@@ -20,17 +27,17 @@ const { send, loading, error } = useApi();
 const { team, setTeam } = useTeam();
 /** Its failure only leaves these choices out, and is said: the declared teams can still be chosen. */
 const sprintTeamsApi = useApi();
-const sprintTeams = ref<readonly { team: string; repos: readonly RepoRef[] }[]>([]);
+const sprintTeams = ref<readonly SprintTeam[]>([]);
 /** Repositories whose sprints could not be read: a team of theirs may be missing. */
 const sprintWarnings = ref<readonly string[]>([]);
-let sprintTeamsRead = 0;
+/** The latest read wins: the followed repositories may change while one is on its way. */
+const sprintTeamsReads = useLatestRequest();
 watch(
   () => props.repos,
   async () => {
-    // The latest read wins: the followed repositories may change while one is on its way.
-    const read = ++sprintTeamsRead;
+    const isLatest = sprintTeamsReads.begin();
     const body = await sprintTeamsApi.call((api) => api.api.team['sprint-teams'].$get());
-    if (body === undefined || read !== sprintTeamsRead) return;
+    if (body === undefined || !isLatest()) return;
     sprintTeams.value = body.teams;
     sprintWarnings.value = body.warnings.map((warning) => warning.message);
   },

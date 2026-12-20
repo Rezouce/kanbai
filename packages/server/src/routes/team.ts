@@ -4,7 +4,10 @@ import { unwrap } from '@kanbai/core';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 
-/** A team key of `.kanbai.yaml`; a blank key or null removes the team. */
+/**
+ * A team key of the `teams` of a `.kanbai.yaml`, or one found in the sprints of repositories
+ * without `teams`; a blank key or null removes the team.
+ */
 const teamBody = z.strictObject({ team: z.string().nullable() });
 
 /**

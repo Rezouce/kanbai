@@ -99,6 +99,31 @@ describe('sprintTeams', () => {
     expect(result.warnings[0]?.message).toContain('timeout');
   });
 
+  it('warns about a repository whose rules cannot be read, and lists the others', async () => {
+    const { service, github } = setup(
+      [repo('acme/api', ['Sprint 4 · api']), repo('acme/web', ['Sprint 9 · web'])],
+      [API, WEB],
+    );
+    const readFile = github.readFile.bind(github);
+    vi.spyOn(github, 'readFile').mockImplementation((path, filePath) =>
+      path === 'acme/web'
+        ? Promise.reject(
+            new ForgeError('timeout', { forge: 'github', host: 'github.com', status: null }),
+          )
+        : readFile(path, filePath),
+    );
+
+    const result = await service.sprintTeams();
+
+    expect(result.teams).toEqual([{ team: 'api', repos: [API] }]);
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ repo: WEB, code: 'unreachable' }) as unknown,
+    ]);
+    expect(result.warnings[0]?.message).toContain(
+      'The rules of github.com/acme/web could not be read',
+    );
+  });
+
   it('finds no team when the sprints have none', async () => {
     const { service } = setup([repo('acme/api', ['Sprint 2', 'Sprint 1'])], [API]);
 

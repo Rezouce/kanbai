@@ -215,6 +215,49 @@ describe('RepositoriesView', () => {
     ).toEqual(['No team: show every task', 'api']);
   });
 
+  it('keeps the teams of the latest sprint read when an older one answers last', async () => {
+    let followed = false;
+    let releaseFirst: (response: Response) => void = () => undefined;
+    let reads = 0;
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: followed ? [okRepo(API)] : [] }),
+      'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/team/sprint-teams': () => {
+        reads += 1;
+        if (reads === 1) {
+          return new Promise<Response>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+        return Response.json({ teams: [{ team: 'web', repos: [API] }], warnings: [] });
+      },
+      'POST /api/repos': () => {
+        followed = true;
+        return Response.json(
+          {
+            repo: API,
+            rules: RULES,
+            alreadyFollowed: false,
+            labels: { created: [], caseConflicts: [] },
+          },
+          { status: 201 },
+        );
+      },
+    });
+
+    await follow(wrapper, 'https://github.com/acme/api');
+    releaseFirst(Response.json({ teams: [{ team: 'api', repos: [API] }], warnings: [] }));
+    await flushPromises();
+
+    expect(reads).toBe(2);
+    expect(
+      wrapper
+        .get('[data-testid="team-select"]')
+        .findAll('option')
+        .map((option) => option.text()),
+    ).toEqual(['No team: show every task', 'web']);
+  });
+
   it('says which repositories have sprints that cannot be read', async () => {
     const { wrapper } = await mountView({
       'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),

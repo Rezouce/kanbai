@@ -9,6 +9,12 @@ export type FollowedRepository = InferResponseType<
 >['repos'][number];
 
 export type RepoRef = FollowedRepository['repo'];
+
+/** A team of `GET /api/team/sprint-teams`, found in the sprints of repositories without `teams`. */
+export type SprintTeam = InferResponseType<
+  ApiClient['api']['team']['sprint-teams']['$get'],
+  200
+>['teams'][number];
 export type ForgeKind = RepoRef['forge'];
 
 /** A `RepoRef` read from error details. */

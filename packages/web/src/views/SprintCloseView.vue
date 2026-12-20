@@ -86,7 +86,6 @@ const {
   closeSprint,
 } = useSprintClosing(() => void focusFirstField());
 
-/** Done SP typed, planned and Not planned apart, as the capacity of the next sprint start counts it. */
 const totals = computed(() => doneTotals(tasks.value, draftOf));
 
 /**

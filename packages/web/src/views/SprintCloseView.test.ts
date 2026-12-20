@@ -1838,32 +1838,39 @@ describe('SprintCloseView', () => {
       );
     });
 
-    it('does not close the sprint while a type is being written', async () => {
-      let answer: (() => void) | undefined;
+    it('keeps the type editable once the closing comment of the task is posted', async () => {
+      const posted = {
+        ...DONE,
+        closing: {
+          kind: 'closing',
+          sprint: 5,
+          statusAtStart: 'todo',
+          statusAtEnd: 'done',
+          estimatedSpAtStart: 3,
+          plannedSp: 3,
+          doneSp: 3,
+          remainingSp: 0,
+          revisedTotal: 3,
+          comment: 'Done early.',
+        },
+      };
+      const sent: unknown[] = [];
       const { wrapper: view } = await mountView({
+        tasks: [posted, ONGOING],
         routes: {
-          [TYPE_URL]: async () => {
-            await new Promise<void>((resolve) => (answer = resolve));
+          'PUT /api/tasks/github.com/acme/api/12/type': async (request) => {
+            sent.push(await request.json());
             return typed('feature');
           },
         },
       });
-      await type(view, 'acme/api#12', 'done', '3');
-      await type(view, 'acme/api#13', 'done', '5');
-      await type(view, 'acme/api#13', 'remaining', '1');
-      await type(view, 'group/web#7', 'done', '1');
-      await type(view, 'group/web#7', 'remaining', '1');
-      await type(view, 'acme/api#13', 'comment', 'Bigger than planned.');
-      expect(trigger(view).attributes('disabled')).toBeUndefined();
+      expect(typeSelect(view, 'acme/api#12').element.disabled).toBe(false);
 
-      await typeSelect(view, 'acme/api#13').setValue('feature');
-      await settle();
-      expect(trigger(view).attributes('disabled')).toBeDefined();
+      await typeSelect(view, 'acme/api#12').setValue('feature');
+      await flushPromises();
 
-      answer?.();
-      await settle();
-      expect(typeSelect(view, 'acme/api#13').attributes('data-type')).toBe('feature');
-      expect(trigger(view).attributes('disabled')).toBeUndefined();
+      expect(sent).toEqual([{ type: 'feature' }]);
+      expect(typeSelect(view, 'acme/api#12').attributes('data-type')).toBe('feature');
     });
 
     it('shows a refused change and keeps the type read from the forge', async () => {

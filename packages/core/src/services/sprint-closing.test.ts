@@ -1256,6 +1256,26 @@ describe('time tracking', () => {
     ]);
   });
 
+  it('writes the type read on the forge when a partial closing is retried', async () => {
+    const { service, github, gitlab } = example();
+    vi.spyOn(gitlab, 'updateMilestone').mockRejectedValueOnce(new Error('GitLab is down'));
+    await expect(service.close({ entries: ENTRIES })).rejects.toBeInstanceOf(
+      SprintCloseIncompleteError,
+    );
+
+    await github.removeLabels('acme/api', 1, ['type:feature']);
+    await github.addLabels('acme/api', 1, ['type:bugfix']);
+    expect(await service.close({ entries: [] })).toMatchObject({ ok: true });
+
+    const [api] = await github.listMilestones('acme/api');
+    expect(api?.description).toContain('| #1 | bugfix | robert |');
+    const report = await service.timeReport(4);
+    if (!report.ok) throw new Error(report.message);
+    expect(
+      report.tasks.find((item) => item.ref.number === 1 && item.ref.repo.path === API.path),
+    ).toMatchObject({ type: 'bugfix' });
+  });
+
   it('keeps an explicit zero when the closing comment saves before its milestone', async () => {
     const { service, github } = example();
     vi.spyOn(github, 'updateMilestone').mockRejectedValueOnce(new Error('Milestone unavailable'));

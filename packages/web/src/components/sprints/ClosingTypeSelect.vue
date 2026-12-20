@@ -60,8 +60,17 @@ function onChange(event: Event): void {
           :value="type.value.value ?? ''"
           :aria-label="`Type of ${task.title}`"
           :disabled="disabled || types.length === 0"
-          :title="types.length === 0 ? 'The rules of this repository cannot be read.' : ''"
-          :class="[PILL_SELECT, PILL_TONES[type.value.value === null ? 'neutral' : 'violet']]"
+          :title="
+            types.length === 0
+              ? 'The rules of this repository cannot be read.'
+              : (type.value.value ?? '')
+          "
+          :class="[
+            PILL_SELECT,
+            PILL_TONES[type.value.value === null ? 'neutral' : 'violet'],
+            // A long type is cut, so that the Task column keeps the table in its frame.
+            'max-w-28 truncate',
+          ]"
           data-testid="closing-type-select"
           :data-type="type.value.value ?? ''"
           @change="onChange"

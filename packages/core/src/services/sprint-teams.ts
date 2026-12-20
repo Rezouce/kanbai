@@ -41,16 +41,23 @@ export interface SprintTeamsOptions {
 export function createSprintTeams(options: SprintTeamsOptions): SprintTeams {
   const { repositories, readSprints } = options;
 
+  type RulesRead =
+    | { readonly repo: RepoRef; readonly withoutTeams: boolean }
+    | { readonly repo: RepoRef; readonly warning: RepoWarning };
+
   /** Whether the repository declares no `teams`; a forge error is a warning. */
-  const withoutTeams = async (repo: RepoRef): Promise<boolean | RepoWarning> => {
+  const readRules = async (repo: RepoRef): Promise<RulesRead> => {
     try {
       const rules = await repositories.getRules(repo);
-      return rules.ok && rulesTeams(rules.rules) === null;
+      return { repo, withoutTeams: rules.ok && rulesTeams(rules.rules) === null };
     } catch (error) {
       return {
         repo,
-        code: 'unreachable',
-        message: `The rules of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
+        warning: {
+          repo,
+          code: 'unreachable',
+          message: `The rules of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
+        },
       };
     }
   };
@@ -58,20 +65,20 @@ export function createSprintTeams(options: SprintTeamsOptions): SprintTeams {
   return {
     async sprintTeams() {
       const read = await readSprints();
-      const kept = await Promise.all(read.repos.map(withoutTeams));
+      const rulesReads = await Promise.all(read.repos.map(readRules));
       const byTeam = new Map<string, RepoRef[]>();
       const warnings: RepoWarning[] = [];
-      read.repos.forEach((repo, index) => {
-        const verdict = kept[index];
-        if (verdict === undefined || verdict === false) return;
-        if (verdict !== true) {
-          warnings.push(verdict);
-          return;
+      for (const rulesRead of rulesReads) {
+        if ('warning' in rulesRead) {
+          warnings.push(rulesRead.warning);
+          continue;
         }
+        if (!rulesRead.withoutTeams) continue;
+        const { repo } = rulesRead;
         const milestones = read.milestones.get(repoKey(repo));
         if (milestones === undefined) {
           warnings.push(...read.repoWarnings.filter((warning) => sameRepo(warning.repo, repo)));
-          return;
+          continue;
         }
         const teams = new Set<string>();
         for (const milestone of milestones) {
@@ -79,7 +86,7 @@ export function createSprintTeams(options: SprintTeamsOptions): SprintTeams {
           if (team !== null) teams.add(team);
         }
         for (const team of teams) byTeam.set(team, [...(byTeam.get(team) ?? []), repo]);
-      });
+      }
       return {
         teams: [...byTeam]
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))

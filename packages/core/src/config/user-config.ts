@@ -46,7 +46,10 @@ export interface UserConfig {
   readonly repos: readonly RepoRef[];
   /** Display names of repositories, by `repoNameKey`. Kept on the repository entries in the file. */
   readonly names?: Readonly<Record<string, string>>;
-  /** Team of the user (a team key of `.kanbai.yaml`), absent when the user has none. */
+  /**
+   * Team of the user (a team key of the `teams` of a `.kanbai.yaml`, or one found in the sprint
+   * milestones of repositories without `teams`), absent when the user has none.
+   */
   readonly team?: string;
 }
 

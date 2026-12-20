@@ -64,15 +64,13 @@ function write(status: Exclude<TaskStatus, 'abandoned'>) {
 
 /** Reason typed in the Abandon dialog; null while the dialog is closed. */
 const abandonReason = ref<string | null>(null);
-/** The reason confirmed, sent once the write leaves the queue of the task. */
-let confirmedReason = '';
 /**
  * An abandon is confirmed and not answered yet. The write may wait in the queue of the task
- * behind a type write: the dialog stays locked meanwhile, so that it is not sent once cancelled.
+ * behind a type write: the dialog and its reason stay locked meanwhile, so that what is sent is
+ * what was confirmed, and not once cancelled.
  */
 const abandoning = ref(false);
-const locked = computed(() => abandoning.value || dialog.loading.value);
-const canConfirm = computed(() => !locked.value && !isBlank(abandonReason.value ?? ''));
+const canConfirm = computed(() => !abandoning.value && !isBlank(abandonReason.value ?? ''));
 
 const status = useOptimisticField(
   () => props.task.status,
@@ -82,7 +80,7 @@ const status = useOptimisticField(
         ? await dialog.send((api) =>
             taskEndpoint(api).abandon.$post({
               param: param(),
-              json: { reason: confirmedReason },
+              json: { reason: abandonReason.value ?? '' },
             }),
           )
         : await send(write(next));
@@ -110,13 +108,12 @@ function onChange(event: Event): void {
 }
 
 function closeDialog(): void {
-  if (!locked.value) abandonReason.value = null;
+  if (!abandoning.value) abandonReason.value = null;
 }
 
 /** The Abandon button, and Enter in the reason as for the other one-line reasons. */
 async function abandon(): Promise<void> {
   if (!canConfirm.value) return;
-  confirmedReason = abandonReason.value ?? '';
   abandoning.value = true;
   try {
     await status.set('abandoned');
@@ -160,7 +157,7 @@ async function abandon(): Promise<void> {
     <AppDialog
       :open="abandonReason !== null"
       :title="`Abandon ${shortRef(task.ref)}?`"
-      :dismissible="!locked"
+      :dismissible="!abandoning"
       @close="closeDialog"
     >
       <p class="m-0 text-[13px] text-text-secondary">
@@ -175,13 +172,13 @@ async function abandon(): Promise<void> {
           type="text"
           class="min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] font-normal text-text"
           data-testid="closing-abandon-reason"
-          :readonly="locked"
+          :readonly="abandoning"
           @keydown.enter.prevent="abandon"
         />
       </label>
       <ErrorBanner v-if="dialog.error.value" :error="dialog.error.value" title="Not done." />
       <template #actions>
-        <AppButton :disabled="locked" data-testid="closing-abandon-cancel" @click="closeDialog"
+        <AppButton :disabled="abandoning" data-testid="closing-abandon-cancel" @click="closeDialog"
           >Cancel</AppButton
         >
         <AppButton

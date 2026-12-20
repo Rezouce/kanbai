@@ -439,7 +439,8 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       return {
         ref,
         title: issue.title,
-        type: saved === undefined ? facts.type : saved.type,
+        // The type can still change on the forge after an interrupted closing: it is read there.
+        type: facts.type,
         assignee: saved === undefined ? (facts.assignee?.login ?? null) : saved.assignee,
         trackedHours: confirmedHours.get(ref) ?? saved?.trackedHours ?? 0,
       };

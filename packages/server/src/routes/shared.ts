@@ -82,3 +82,6 @@ export const orNone = z.string().transform((value) => (value === '' ? null : val
 
 /** A boolean query flag (`?flag=true` or `?flag=false`). */
 export const booleanFlag = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+/** An optional boolean query flag that defaults to `false` when omitted. */
+export const optionalBooleanFlag = booleanFlag.optional().transform((value) => value ?? false);

@@ -115,6 +115,18 @@ describe('GET /api/backlog', () => {
     expect(issues[1]?.message).toBe('Expected a sprint number (1, 2, …).');
   });
 
+  it('refuses a sprint number too large to be a safe integer with 400 invalid-request', async () => {
+    const api = await testApi();
+    const response = await api.get('/api/backlog?sprint=99999999999999999999');
+    expect(response.status).toBe(400);
+    const error = await errorOf(response);
+    expect(error.code).toBe('invalid-request');
+    const { issues } = error.details as { issues: { path: string; message: string }[] };
+    expect(issues).toEqual([
+      { path: 'query.sprint.0', message: 'The sprint number is too large.' },
+    ]);
+  });
+
   it.each(['done', 'abandoned'])(
     'refuses status=%s with 400 invalid-request: closed tasks are not in the backlog',
     async (status) => {

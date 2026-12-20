@@ -97,41 +97,49 @@ export function deriveStatus(snapshot: Pick<IssueSnapshot, 'state' | 'labels' | 
 const quoted = (labels: readonly string[]): string =>
   labels.map((label) => `"${label}"`).join(', ');
 
+const SINGLE_KEY_LABELS = {
+  type: {
+    parse: parseTypeLabel,
+    missing: 'missing-type',
+    multiple: 'multiple-types',
+    unknown: 'unknown-type',
+    verb: 'defined',
+  },
+  team: {
+    parse: parseTeamLabel,
+    missing: 'missing-team',
+    multiple: 'multiple-teams',
+    unknown: 'unknown-team',
+    verb: 'declared',
+  },
+} as const;
+
 function deriveSingleKeyLabel(
   labels: readonly string[],
-  parse: (label: string) => string | null,
+  kind: keyof typeof SINGLE_KEY_LABELS,
   known: readonly string[],
-  anomalies: Anomaly[],
-  spec: {
-    readonly noun: 'type' | 'team';
-    readonly missing: AnomalyCode;
-    readonly multiple: AnomalyCode;
-    readonly unknown: AnomalyCode;
-    readonly unknownVerb: 'defined' | 'declared';
-  },
-): string | null {
-  const matched = labels.filter((label) => parse(label) !== null);
-  const keys = matched.flatMap((label) => parse(label) ?? []);
+): { readonly value: string | null; readonly anomalies: Anomaly[] } {
+  const spec = SINGLE_KEY_LABELS[kind];
+  const anomalies: Anomaly[] = [];
+  const matched = labels.filter((label) => spec.parse(label) !== null);
+  const keys = matched.flatMap((label) => spec.parse(label) ?? []);
   if (keys.length === 0) {
-    anomalies.push({
-      code: spec.missing,
-      message: `The issue has no ${spec.noun}:* label.`,
-    });
+    anomalies.push({ code: spec.missing, message: `The issue has no ${kind}:* label.` });
   } else if (keys.length > 1) {
     anomalies.push({
       code: spec.multiple,
-      message: `The issue has several ${spec.noun} labels: ${quoted(matched)}.`,
+      message: `The issue has several ${kind} labels: ${quoted(matched)}.`,
     });
   }
   for (const key of keys) {
     if (!known.includes(key)) {
       anomalies.push({
         code: spec.unknown,
-        message: `The ${spec.noun} "${key}" is not ${spec.unknownVerb} in .kanbai.yaml.`,
+        message: `The ${kind} "${key}" is not ${spec.verb} in .kanbai.yaml.`,
       });
     }
   }
-  return keys.length === 1 ? (keys[0] ?? null) : null;
+  return { value: keys.length === 1 ? (keys[0] ?? null) : null, anomalies };
 }
 
 /**
@@ -145,26 +153,11 @@ export function deriveTask(
   knownTeams: readonly string[] | null = null,
 ): TaskFacts {
   const labels = [...new Set(snapshot.labels)];
-  const anomalies: Anomaly[] = [];
-
-  const type = deriveSingleKeyLabel(labels, parseTypeLabel, knownTypes, anomalies, {
-    noun: 'type',
-    missing: 'missing-type',
-    multiple: 'multiple-types',
-    unknown: 'unknown-type',
-    unknownVerb: 'defined',
-  });
-
-  const team =
-    knownTeams === null
-      ? null
-      : deriveSingleKeyLabel(labels, parseTeamLabel, knownTeams, anomalies, {
-          noun: 'team',
-          missing: 'missing-team',
-          multiple: 'multiple-teams',
-          unknown: 'unknown-team',
-          unknownVerb: 'declared',
-        });
+  const typeResult = deriveSingleKeyLabel(labels, 'type', knownTypes);
+  const teamResult = knownTeams === null ? null : deriveSingleKeyLabel(labels, 'team', knownTeams);
+  const type = typeResult.value;
+  const team = teamResult?.value ?? null;
+  const anomalies: Anomaly[] = [...typeResult.anomalies, ...(teamResult?.anomalies ?? [])];
 
   const priorities = PRIORITIES.filter((priority) =>
     labels.some((label) => parsePriorityLabel(label) === priority),

@@ -828,6 +828,29 @@ describe('SprintService.meetingReport', () => {
     });
   });
 
+  it('warns missing-summary when a closed milestone has no KanbAI summary', async () => {
+    const api = apiRepo();
+    const { service } = setup([
+      {
+        ...api,
+        milestones: (api.milestones ?? []).map((milestone) =>
+          milestone.title === 'Sprint 5'
+            ? { ...milestone, description: 'Started on 2026-10-19. Closed on 2026-11-02.' }
+            : milestone,
+        ),
+      },
+      webRepo(),
+    ]);
+    const report = await service.meetingReport(5);
+    if (!report.ok) throw new Error(report.message);
+    expect(report.warnings).toContainEqual({
+      code: 'missing-summary',
+      sprint: 5,
+      repo: API,
+      message: 'The Sprint 5 milestone of github.com/acme/api is closed but has no KanbAI summary.',
+    });
+  });
+
   it('refuses a sprint that does not exist', async () => {
     const { service } = setup();
     expect(await service.meetingReport(9)).toMatchObject({

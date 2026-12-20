@@ -110,8 +110,6 @@ export function matchRepos(name: string, followed: readonly RepoRef[]): RepoRef[
   return byHost.length > 0 ? byHost : followed.filter((repo) => normalize(repo.path) === wanted);
 }
 
-export const TASK_STATUSES: readonly TaskStatus[] = ['todo', 'in-progress', 'done', 'abandoned'];
-
 export const STATUS_LABELS: Readonly<Record<TaskStatus | 'not-planned', string>> = {
   todo: 'To do',
   'in-progress': 'In progress',
@@ -126,6 +124,9 @@ export const STATUS_TONES: Readonly<Record<TaskStatus, PillTone>> = {
   done: 'success',
   abandoned: 'neutral',
 };
+
+/** Every status a task can have, derived from `STATUS_TONES` so a new status cannot be missed. */
+export const TASK_STATUSES: readonly TaskStatus[] = Object.keys(STATUS_TONES) as TaskStatus[];
 
 /** "Open on GitHub" / "Open on GitLab". */
 export function forgeLinkLabel(repo: RepoRef): string {

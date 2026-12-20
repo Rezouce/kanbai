@@ -2,10 +2,10 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
-import { booleanFlag } from './shared.js';
+import { optionalBooleanFlag } from './shared.js';
 
 const reviewsQuery = z.strictObject({
-  hideApproved: booleanFlag.optional(),
+  hideApproved: optionalBooleanFlag,
 });
 
 /**
@@ -14,7 +14,7 @@ const reviewsQuery = z.strictObject({
  */
 export function reviewRoutes(services: Services) {
   return new Hono().get('/', validate('query', reviewsQuery), async (c) => {
-    const hideApproved = c.req.valid('query').hideApproved === true;
+    const { hideApproved } = c.req.valid('query');
     const { items, warnings } = await services.reviews.listPendingReviews({ hideApproved });
     return c.json({ items, warnings });
   });

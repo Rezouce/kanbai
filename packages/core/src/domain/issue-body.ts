@@ -180,7 +180,7 @@ function sectionText(lines: readonly string[]): string {
  * Demotes `## ` headings matching `shouldDemote` outside code blocks and HTML comments into
  * `### `, closes any block left open at the end, and strips surrounding blank lines.
  */
-function formatSectionText(
+function demoteSectionHeadings(
   description: string,
   shouldDemote: (headingText: string) => boolean,
 ): string {
@@ -195,13 +195,9 @@ function formatSectionText(
   return sectionText(closingLine === null ? demoted : [...demoted, closingLine]);
 }
 
-/**
- * Text of the Description section: without surrounding blank lines, a code block or HTML comment
- * left open closed, and each `## ` heading outside code blocks and comments turned into `### `,
- * so that the description stays a single section when read back.
- */
+/** Description written under `## Description`: every `## ` heading becomes `### `. */
 function formatDescription(description: string): string {
-  return formatSectionText(description, () => true);
+  return demoteSectionHeadings(description, () => true);
 }
 
 /** Checkbox lines of the Definition of Done: blank entries left out, `- [ ] ` added when missing. */
@@ -317,14 +313,9 @@ const RESERVED_HEADINGS = [DESCRIPTION_HEADING, DEFINITION_OF_DONE_HEADING].map(
   heading.slice(3).toLowerCase(),
 );
 
-/**
- * A description written back without a `## Description` heading: `## ` headings stay as written,
- * except `## Description` and `## Definition of Done`, which become `### ` so that they do not
- * take the place of the real sections when the body is read back. A code block or HTML comment
- * left open is closed.
- */
+/** Description written without `## Description`: only reserved section headings become `### `. */
 function formatHeadlessDescription(description: string): string {
-  return formatSectionText(description, (heading) => RESERVED_HEADINGS.includes(heading));
+  return demoteSectionHeadings(description, (heading) => RESERVED_HEADINGS.includes(heading));
 }
 
 const isHeading =

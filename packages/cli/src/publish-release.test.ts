@@ -117,18 +117,32 @@ interface Repository {
   readonly immutable?: boolean;
 }
 
-/** A gzipped tarball holding `package/package.json`, as `npm pack` makes it. */
-function tarball(manifest: object): Buffer {
-  const body = Buffer.from(JSON.stringify(manifest));
+/** One ustar entry: its 512-byte header, then its content padded to 512 bytes. */
+function tarEntry(path: string, body: Buffer): Buffer {
   const header = Buffer.alloc(512);
-  header.write('package/package.json', 0);
+  header.write(path, 0);
   header.write('0000644\0', 100);
   header.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
   header.write('0', 156);
   header.write('ustar\0' + '00', 257);
   const padded = Buffer.alloc(Math.ceil(body.length / 512) * 512);
   body.copy(padded);
-  return gzipSync(Buffer.concat([header, padded, Buffer.alloc(1024)]));
+  return Buffer.concat([header, padded]);
+}
+
+/**
+ * A gzipped tarball as `npm pack` makes it: other files (one over 512 bytes) come before
+ * `package/package.json`, as in the real package, where it is the tenth entry.
+ */
+function tarball(manifest: object): Buffer {
+  return gzipSync(
+    Buffer.concat([
+      tarEntry('package/LICENSE', Buffer.alloc(1300, 'MIT License. ')),
+      tarEntry('package/dist/bin.js', Buffer.from('#!/usr/bin/env node\n')),
+      tarEntry('package/package.json', Buffer.from(JSON.stringify(manifest))),
+      Buffer.alloc(1024),
+    ]),
+  );
 }
 
 const UPLOADED = [{ name: 'kanbai.tgz', state: 'uploaded' }];
@@ -417,7 +431,9 @@ describe('the release workflow', () => {
   it('publishes the very kanbai.tgz pnpm smoke tested', async () => {
     const ci = await steps('ci.yml', 'ci');
     const smoke = ci.find((step) => step.run === 'pnpm smoke');
-    expect(smoke?.env?.KANBAI_RELEASE_DIR).toContain("format('{0}/release', runner.temp)");
+    // On every push, not only on tags: a pull request already runs the copy and its check.
+    expect(smoke?.env).toEqual({ KANBAI_RELEASE_DIR: '${{ runner.temp }}/release' });
+    expect(smoke?.if).toBeUndefined();
     const upload = ci.find((step) => step.uses?.startsWith('actions/upload-artifact@'));
     expect(upload?.with).toMatchObject({
       name: 'release',

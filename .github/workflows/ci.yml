@@ -37,9 +37,10 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+      # The copy for the release, and its check, run on every push: a broken copy fails before a tag.
       - run: pnpm smoke
         env:
-          KANBAI_RELEASE_DIR: ${{ startsWith(github.ref, 'refs/tags/') && format('{0}/release', runner.temp) || '' }}
+          KANBAI_RELEASE_DIR: ${{ runner.temp }}/release
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: startsWith(github.ref, 'refs/tags/')

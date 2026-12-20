@@ -118,8 +118,6 @@ function isNewest(version, tag, releases) {
 
 /** Publishes `file` as the release of `tag`. Returns 'latest', 'published' or 'already'. */
 async function publish(tag, file, commit) {
-  const version = parseReleaseVersion(tag);
-  if (version === null) throw new Error(`${tag} is not a release tag.`);
   const name = basename(file);
   if (name !== RELEASE_PACKAGE) {
     throw new Error(`The package to publish must be named ${RELEASE_PACKAGE}, not ${name}.`);
@@ -129,6 +127,8 @@ async function publish(tag, file, commit) {
   if (packaged === null) throw new Error(`${file} is not a kanbai package.`);
   const refusal = tagRefusal(tag, packaged);
   if (refusal !== null) throw new Error(`${file}: ${refusal}`);
+  // Not null: tagRefusal accepts only x.y.z.
+  const version = parseReleaseVersion(packaged);
   const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
   await checkTag(tag, commit);
 

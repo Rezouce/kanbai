@@ -216,19 +216,19 @@ Implemented in `packages/server/src/`:
   and checks that the server still answers. pnpm and npm run with no shell when their JavaScript
   entry or pnpm's own executable is found, through the shell otherwise. It needs the npm
   registry, for the dependencies; any other request of the installed kanbai fails. With
-  `KANBAI_RELEASE_DIR`, it copies the `kanbai.tgz` that passed every check there, and checks the
-  copy as `publish-release.js` will (`tarballVersion`).
+  `KANBAI_RELEASE_DIR` (set by CI on every push), it copies the `kanbai.tgz` that passed every
+  check there, and checks the copy as `publish-release.js` will (`tarballVersion`).
 - Versions (`packages/cli/src/version.ts`): `readVersion`, `parseReleaseVersion` (`x.y.z`),
-  `compareVersions`, `tagRefusal`, `tarballVersion` (the version a package tarball holds) and `RELEASE_PACKAGE` (`kanbai.tgz`, the one file a release
-  attaches). It imports only Node and uses erasable types, so the release scripts import the
+  `compareVersions`, `tagRefusal`, `tarballVersion` (the version a package tarball holds) and
+  `RELEASE_PACKAGE` (`kanbai.tgz`, the one file a release attaches). It imports only Node and uses erasable types, so the release scripts import the
   `.ts` file directly (Node type stripping), with no build.
 - Releases (`.github/workflows/release.yml`): set the version in `packages/cli/package.json`,
   merge it, then push the tag `v<version>` on that commit. Only stable versions are released, as
   ordinary GitHub releases: the version must be one `kanbai serve` compares (`x.y.z`) and the tag
   `v<version>` (`scripts/release-check.js`). The workflow calls the CI workflow
   (`workflow_call`), whose token is read-only: on a tag each of its jobs checks the tag before
-  installing anything, and keeps the `kanbai.tgz` that `pnpm smoke` tested as an artifact (30 days, as long
-  as a failed job can be re-run). Only the `publish` job may write, and it installs nothing: its
+  installing anything, and keeps the `kanbai.tgz` that `pnpm smoke` tested as an
+  artifact (30 days, as long as a failed job can be re-run). Only the `publish` job may write, and it installs nothing: its
   actions are pinned to a commit, its checkout fetches two files (`scripts/publish-release.js`,
   `packages/cli/src/version.ts`) with the job's token and does not keep it, and its last step
   gets the token as `GH_TOKEN`. Publish jobs run one at a time, in the order they reach the queue

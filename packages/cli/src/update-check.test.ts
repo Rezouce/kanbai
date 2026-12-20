@@ -76,9 +76,9 @@ describe('updateNotice', () => {
       '0.1.0',
       [
         `Its package is not attached yet: see ${RELEASES}/tag/v0.2.0. To build that version from the sources, run:`,
-        '  git clone https://github.com/Rezouce/kanbai.git kanbai-0.2.0 && cd kanbai-0.2.0',
+        '  git clone https://github.com/Rezouce/kanbai.git && cd kanbai',
         '  git checkout refs/tags/v0.2.0',
-        'then, in that folder, the build commands of its README that follow the clone.',
+        'then the build commands of its README that follow the clone.',
       ].join('\n'),
     );
     for (const assets of [

@@ -3,15 +3,18 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_PORT as SERVER_DEFAULT_PORT, type RunningServer } from '@kanbai/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
+  createServicesFromEnv,
   DEFAULT_PORT,
+  readVersion,
   parsePort,
   runCli,
   type CliErrorOutput,
   type CliRuntime,
   type ServeOutput,
 } from './index.js';
+import { parseReleaseVersion } from './version.js';
 
 const INDEX_HTML = '<!doctype html><title>KanbAI</title><div id="app"></div>';
 
@@ -44,26 +47,61 @@ interface Run {
 async function run(
   argv: string[],
   serveRuntime: CliRuntime['serve'] = {},
+  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'stderr'>> = {},
+  version?: string,
 ): Promise<Run & { server: RunningServer | undefined }> {
+  const running = start(argv, serveRuntime, cliRuntime, version);
+  const code = await running.code;
+  return { code, stdout: running.stdout(), stderr: running.stderr(), server: running.server() };
+}
+
+/** `run`, without waiting for the command to return: its output so far, and its server. */
+function start(
+  argv: string[],
+  serveRuntime: CliRuntime['serve'] = {},
+  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'stderr'>> = {},
+  version?: string,
+) {
   let stdout = '';
   let stderr = '';
+  /** Every write, in order: `out:` or `err:`, then the text. */
+  const writes: string[] = [];
   let server: RunningServer | undefined;
-  const code = await runCli(['serve', ...argv], {
-    stdout: (text) => (stdout += text),
-    stderr: (text) => (stderr += text),
-    env,
-    cwd: dir,
-    serve: {
-      webDir,
-      openBrowser: () => Promise.resolve(),
-      ...serveRuntime,
-      started: (running) => {
-        server = running;
-        servers.push(running);
+  const code = runCli(
+    ['serve', ...argv],
+    {
+      ...cliRuntime,
+      stdout: (text) => {
+        stdout += text;
+        writes.push(`out:${text}`);
+      },
+      stderr:
+        cliRuntime.stderr ??
+        ((text) => {
+          stderr += text;
+          writes.push(`err:${text}`);
+        }),
+      env,
+      cwd: dir,
+      serve: {
+        webDir,
+        openBrowser: () => Promise.resolve(),
+        ...serveRuntime,
+        started: (running) => {
+          server = running;
+          servers.push(running);
+        },
       },
     },
-  });
-  return { code, stdout, stderr, server };
+    version,
+  );
+  return {
+    code,
+    stdout: () => stdout,
+    stderr: () => stderr,
+    writes: () => writes,
+    server: () => server,
+  };
 }
 
 /** Listens on a free port of 127.0.0.1, so `kanbai serve` finds it in use. */
@@ -163,6 +201,282 @@ describe('kanbai serve', () => {
     expect(result.code).toBe(2);
     expect((JSON.parse(result.stderr) as CliErrorOutput).error.code).toBe('web-app-missing');
     expect(result.server).toBeUndefined();
+  });
+});
+
+describe('kanbai serve update check', () => {
+  const INSTALL =
+    'npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai.tgz';
+  const RELEASE = { tag_name: 'v0.2.0', assets: [{ name: 'kanbai.tgz', state: 'uploaded' }] };
+  const latest = () => vi.fn<typeof fetch>(() => Promise.resolve(Response.json(RELEASE)));
+  const fakeServicesInRealMode = async () => ({
+    ...(await createServicesFromEnv(env)),
+    mode: 'real' as const,
+  });
+  /** Long enough for an answered check to have printed its notice. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('prints the newer release and its install command on stderr, after the URL', async () => {
+    const fetchMock = latest();
+    const opened = vi.fn(() => Promise.resolve());
+    const result = start(
+      ['--port', '0'],
+      { fetch: fetchMock, openBrowser: opened },
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    expect(opened).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(result.writes()).toHaveLength(2));
+    const [url, update] = result.writes();
+    expect(url).toBe(
+      `out:KanbAI is running on ${String(result.server()?.url)}\nPress Ctrl+C to stop.\n`,
+    );
+    expect(update).toMatch(
+      /^err:A new version of KanbAI is available: 0\.2\.0 \(you have 0\.1\.0\)\./,
+    );
+    expect(update).toContain(INSTALL);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('compares with the package version when the caller gives none', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() =>
+      Promise.resolve(Response.json({ ...RELEASE, tag_name: `v${readVersion()}` })),
+    );
+    // start, not run: stderr is read after GitHub answered, not when the command returns.
+    const result = start(
+      ['--port', '0', '--no-open'],
+      { fetch: fetchMock },
+      { serverServices: fakeServicesInRealMode },
+    );
+    expect(await result.code).toBe(0);
+    await settled();
+    // A pre-release in package.json (a local build) is not compared: GitHub is not asked.
+    const stable = parseReleaseVersion(readVersion()) !== null;
+    expect(fetchMock).toHaveBeenCalledTimes(stable ? 1 : 0);
+    expect(result.stderr()).toBe('');
+  });
+
+  it('drops the notice when stderr fails by the time GitHub answers', async () => {
+    const stderr = vi.fn(() => {
+      throw new Error('write after end');
+    });
+    const result = await run(
+      ['--port', '0', '--no-open'],
+      { fetch: latest() },
+      { serverServices: fakeServicesInRealMode, stderr },
+      '0.1.0',
+    );
+    expect(result.code).toBe(0);
+    await vi.waitFor(() => expect(stderr).toHaveBeenCalledOnce());
+    await settled();
+  });
+
+  it('drops the notice when an asynchronous stderr rejects it', async () => {
+    const escaped: unknown[] = [];
+    const record = (reason: unknown) => escaped.push(reason);
+    process.on('unhandledRejection', record);
+    onTestFinished(() => {
+      process.off('unhandledRejection', record);
+    });
+    // Not a vi.fn: it would handle the promise it returns, to record how it settled.
+    let calls = 0;
+    const stderr = (() => {
+      calls += 1;
+      return Promise.reject(new Error('EPIPE'));
+    }) as () => void;
+    const result = await run(
+      ['--port', '0', '--no-open'],
+      { fetch: latest() },
+      { serverServices: fakeServicesInRealMode, stderr },
+      '0.1.0',
+    );
+    expect(result.code).toBe(0);
+    await vi.waitFor(() => expect(calls).toBe(1));
+    await settled();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(escaped).toEqual([]);
+  });
+
+  it('asks with the global fetch when none is given', async () => {
+    const fetchMock = latest();
+    vi.stubGlobal('fetch', fetchMock);
+    const result = start(
+      ['--port', '0', '--no-open'],
+      {},
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    await vi.waitFor(() => expect(result.stderr()).toContain(INSTALL));
+  });
+
+  it('keeps serving when the runtime has no fetch at all', async () => {
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', undefined);
+    const result = start(
+      ['--port', '0', '--no-open'],
+      {},
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    await settled();
+    vi.unstubAllGlobals();
+    expect(globalThis.fetch).toBe(realFetch);
+    expect((await fetch(`${String(result.server()?.url)}/api/health`)).status).toBe(200);
+    expect(result.stderr()).toBe('');
+  });
+
+  it('returns and serves before GitHub answers', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const pending = vi.fn<typeof fetch>(
+      () => new Promise<Response>((resolve) => (answer = resolve)),
+    );
+    const result = start(
+      ['--port', '0', '--no-open'],
+      { fetch: pending },
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    expect(pending).toHaveBeenCalledOnce();
+    expect(result.stdout()).toContain('KanbAI is running on');
+    const url = String(result.server()?.url);
+    expect((await fetch(`${url}/api/health`)).status).toBe(200);
+    expect(result.stderr()).toBe('');
+
+    answer(Response.json(RELEASE));
+    await vi.waitFor(() => expect(result.stderr()).toContain(INSTALL));
+  });
+
+  it('aborts the request and prints nothing when the server closes before GitHub answers', async () => {
+    let signal: AbortSignal | undefined;
+    const pending = vi.fn<typeof fetch>(
+      (_url, init) =>
+        new Promise<Response>((resolve, reject) => {
+          signal = init?.signal ?? undefined;
+          signal?.addEventListener('abort', () => reject(signal?.reason as Error));
+          setTimeout(() => resolve(Response.json(RELEASE)), 200);
+        }),
+    );
+    const result = start(
+      ['--port', '0', '--no-open'],
+      { fetch: pending },
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    const server = result.server();
+    servers = servers.filter((open) => open !== server);
+    await server?.close();
+    expect(signal?.aborted).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(result.stderr()).toBe('');
+  });
+
+  it('prints nothing when GitHub answers after the server started to close', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    // Ignores the abort: the answer arrives anyway, once close() has begun.
+    const late = vi.fn<typeof fetch>(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const result = start(
+      ['--port', '0', '--no-open'],
+      { fetch: late },
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    await vi.waitFor(() => expect(late).toHaveBeenCalledOnce());
+    const server = result.server();
+    servers = servers.filter((open) => open !== server);
+    const closed = server?.close();
+    answer(Response.json(RELEASE));
+    await closed;
+    await settled();
+    expect(result.stderr()).toBe('');
+  });
+
+  it('prints nothing more when the running version is the latest one', async () => {
+    const fetchMock = latest();
+    const result = start(
+      ['--port', '0', '--no-open'],
+      { fetch: fetchMock },
+      { serverServices: fakeServicesInRealMode },
+      '0.2.0',
+    );
+    expect(await result.code).toBe(0);
+    await settled();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(result.stderr()).toBe('');
+  });
+
+  it('serves as usual when GitHub cannot be reached', async () => {
+    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError('fetch failed')));
+    const result = start(
+      ['--port', '0', '--no-open'],
+      { fetch: offline },
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    await settled();
+    expect(offline).toHaveBeenCalledOnce();
+    expect(result.stderr()).toBe('');
+    expect(result.stdout()).toContain(String(result.server()?.url));
+  });
+
+  it('does not ask GitHub when the port is taken', async () => {
+    const blocker = await occupyPort();
+    try {
+      const fetchMock = latest();
+      const result = await run(
+        ['--port', String(blocker.port), '--no-open'],
+        { fetch: fetchMock },
+        { serverServices: fakeServicesInRealMode },
+        '0.1.0',
+      );
+      expect(result.code).toBe(2);
+      await settled();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      await blocker.close();
+    }
+  });
+
+  it('does not ask GitHub on the fake forge', async () => {
+    const fetchMock = latest();
+    const result = await run(['--port', '0', '--no-open'], { fetch: fetchMock }, {}, '0.1.0');
+    expect(result.code).toBe(0);
+    await settled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('prints only ServeOutput with --json on the real forge, without asking GitHub', async () => {
+    const fetchMock = latest();
+    const result = start(
+      ['--port', '0', '--no-open', '--json'],
+      { fetch: fetchMock },
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    await settled();
+    expect(JSON.parse(result.stdout()) as ServeOutput).toEqual({
+      url: result.server()?.url,
+      port: result.server()?.port,
+      forge: 'real',
+    });
+    expect(result.stderr()).toBe('');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

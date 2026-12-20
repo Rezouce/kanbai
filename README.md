@@ -61,14 +61,28 @@ offer. On GitLab Premium and Ultimate, it also uses the issue status field for I
 
 You need:
 
-- Node.js 24 or later, with Corepack (`corepack enable`; on Node 25 and later, run
-  `npm install --global corepack` first).
+- Node.js 24 or later.
 - The forge CLI of your repositories, logged in once per host:
   [`gh`](https://cli.github.com/) for GitHub (`gh auth login --hostname <host>`),
   [`glab`](https://gitlab.com/gitlab-org/cli) for GitLab (`glab auth login --hostname <host>`).
   KanbAI asks them for a token each time it needs one and never stores it.
 
-KanbAI is not on npm yet. Build it from this repository and install the package:
+KanbAI is not on npm. Install the tarball of the
+[latest release](https://github.com/Rezouce/kanbai/releases/latest):
+
+```bash
+npm install --global https://github.com/Rezouce/kanbai/releases/latest/download/kanbai.tgz
+kanbai --version
+```
+
+If the download fails (no release published yet), build it from the sources as shown below.
+
+On GitHub and GitLab (not with `KANBAI_FORGE=fake`, nor with `--json`), `kanbai serve` tells you
+when a newer release is out, with the command that installs its package, or the release page and
+how to build that version when the package is not attached.
+
+To run the code of the default branch instead, build it from this repository. This also needs
+Corepack (`corepack enable`; on Node 25 and later, run `npm install --global corepack` first):
 
 ```bash
 git clone https://github.com/Rezouce/kanbai.git && cd kanbai

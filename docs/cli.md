@@ -402,6 +402,28 @@ port is taken (the message suggests `--port`), `port-unavailable` when it needs 
 opened is not an error: the URL is printed. The server reads the same environment variables as
 the other commands; with `KANBAI_FORGE=fake`, the fake forge's writes last as long as the server.
 
+On the real forge and without `--json`, `kanbai serve` also asks GitHub for the latest release of
+KanbAI. When it is newer than the running version, stderr gets, after the URL:
+
+```text
+A new version of KanbAI is available: 0.2.0 (you have 0.1.0).
+Install it with: npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai.tgz
+Then stop kanbai serve (Ctrl+C) and start it again.
+```
+
+When the release has no package uploaded, the install line gives way to its page and the commands
+that fetch that version's sources (`refs/tags/`: the tag, even when a branch has the same name):
+
+```text
+Its package is not attached yet: see https://github.com/Rezouce/kanbai/releases/tag/v0.2.0. To build that version from the sources, run:
+  git clone https://github.com/Rezouce/kanbai.git && cd kanbai
+  git checkout refs/tags/v0.2.0
+then, as its README says, enable Corepack and run the build commands that follow the clone.
+```
+
+The check runs in the background once the URL is printed: the command does not wait for it. It
+waits 3 seconds at most and prints nothing when GitHub cannot be reached.
+
 ### `kanbai help [topic…]`
 
 `kanbai help` prints the same text as `kanbai --help`, and `kanbai help` followed by a command

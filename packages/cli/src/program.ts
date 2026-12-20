@@ -10,6 +10,8 @@ import { registerSprintCommands } from './sprint-commands.js';
 import { registerTaskCommands } from './task-commands.js';
 import { registerTaskReadCommands } from './task-read-commands.js';
 import { finishHint } from './text.js';
+import { updateNotice } from './update-check.js';
+import { readVersion } from './version.js';
 
 export type { CliRuntime, CommandContext, JsonOption } from './command-context.js';
 
@@ -122,12 +124,21 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
   return { json, help, path };
 }
 
+/** The version of the package, or `unknown` when its package.json cannot be read (a copied bundle). */
+function packageVersion(): string {
+  try {
+    return readVersion();
+  } catch {
+    return 'unknown';
+  }
+}
+
 /**
  * Builds the `kanbai` program. Errors are thrown out of `parseAsync` (commander's included,
  * through `exitOverride`); `runCli` maps them to exit codes.
  */ export function createProgram(
   runtime: CliRuntime,
-  version = '0.0.0',
+  version = packageVersion(),
   mode: JsonMode = { json: false },
 ): Command {
   const context = createCommandContext(runtime);
@@ -177,6 +188,15 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
 Press Ctrl+C to stop.
 `,
       );
+      // Not on the fake forge (tests, demos: no network), nor with --json, whose stderr carries
+      // only an error document. The notice is a hint: any failure drops it.
+      if (services.mode === 'real' && options.json !== true) {
+        void updateNotice(version, runtime.serve?.fetch, server.closing)
+          .then((notice) =>
+            notice !== null && !server.closing.aborted ? runtime.stderr(notice) : undefined,
+          )
+          .catch(() => undefined);
+      }
     });
 
   // --- Help ---------------------------------------------------------------------------------

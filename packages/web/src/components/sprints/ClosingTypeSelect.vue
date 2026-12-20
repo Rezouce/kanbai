@@ -19,7 +19,7 @@ const props = defineProps<{
   types: readonly string[];
   disabled?: boolean;
   /** Shared with the other writes of the task, so that the forge receives them in order. */
-  queue?: WriteQueue;
+  queue: WriteQueue;
 }>();
 const emit = defineEmits<{
   changed: [type: string | null];
@@ -34,7 +34,7 @@ const type = useOptimisticField(
     const body = await send(typeWrite(props.task.ref, next));
     emit('changed', body.task.type);
   },
-  props.queue === undefined ? {} : { queue: props.queue },
+  { queue: props.queue },
 );
 
 watch(

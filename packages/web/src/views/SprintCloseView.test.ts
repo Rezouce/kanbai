@@ -1693,6 +1693,8 @@ describe('SprintCloseView', () => {
           .findAll('option')
           .map((option) => option.text()),
       ).toEqual(['bugfix', 'feature', 'chore (unknown)']);
+      // group/web has no task in this sprint: its unreadable rules are not mentioned.
+      expect(view.find('[data-testid="closing-rules-warning"]').exists()).toBe(false);
     });
 
     it('writes the status and the type of a task one after the other, and waits for both', async () => {

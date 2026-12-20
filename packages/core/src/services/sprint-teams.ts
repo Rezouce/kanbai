@@ -13,7 +13,7 @@ export interface SprintTeam {
 }
 
 export interface SprintTeamsResult {
-  /** By team key. */
+  /** Sorted by team key. */
   readonly teams: readonly SprintTeam[];
   /** Repositories whose rules or milestones could not be read (`unreachable`). */
   readonly warnings: readonly RepoWarning[];

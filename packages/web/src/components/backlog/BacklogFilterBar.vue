@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppButton from '../ui/AppButton.vue';
+import { filterPillClass } from '../ui/pill.js';
 import FilterDropdown from './FilterDropdown.vue';
 import {
   hasFilters,
@@ -133,12 +134,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
     <button
       v-if="attentionButton"
       type="button"
-      class="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium select-none"
-      :class="
-        isNotReadyNotBlocked(model)
-          ? 'border-accent bg-accent-soft text-accent-text'
-          : 'border-border-strong bg-surface text-text-secondary hover:bg-surface-hover'
-      "
+      :class="filterPillClass(isNotReadyNotBlocked(model))"
       :aria-pressed="isNotReadyNotBlocked(model) ? 'true' : 'false'"
       title="Not ready and not blocked"
       data-testid="filter-needs-attention"

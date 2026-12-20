@@ -152,6 +152,8 @@ describe('RepositoriesView', () => {
           ],
         }),
       'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/repos/names': () =>
+        Response.json({ names: [{ host: API.host, path: API.path, name: 'Billing' }] }),
       'GET /api/team/sprint-teams': () =>
         Response.json({ teams: [{ team: 'api', repos: [API] }], warnings: [] }),
       'PUT /api/team': async (request) => {

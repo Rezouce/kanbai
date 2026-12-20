@@ -2,15 +2,10 @@
 import { computed, ref, useId, watch } from 'vue';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
+import { useRepoNames } from '../../composables/useRepoNames.js';
 import { useTeam } from '../../composables/useTeam.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
-import {
-  repoHostPath,
-  repoKey,
-  type FollowedRepository,
-  type RepoRef,
-  type SprintTeam,
-} from './repositories.js';
+import type { FollowedRepository, SprintTeam } from './repositories.js';
 
 /**
  * "Your team": the team whose tasks and sprints the screens show in repositories shared by
@@ -25,6 +20,7 @@ const props = defineProps<{ repos: readonly FollowedRepository[] }>();
 
 const { send, loading, error } = useApi();
 const { team, setTeam } = useTeam();
+const { repoLabel } = useRepoNames();
 /** Its failure only leaves these choices out, and is said: the declared teams can still be chosen. */
 const sprintTeamsApi = useApi();
 const sprintTeams = ref<readonly SprintTeam[]>([]);
@@ -44,12 +40,6 @@ watch(
   { immediate: true },
 );
 const selectId = useId();
-
-/** A repository as the screen names it: the display name of its followed entry, else `host/path`. */
-function repoLabel(repo: RepoRef): string {
-  const followed = props.repos.find((item) => repoKey(item.repo) === repoKey(repo));
-  return followed?.name ?? repoHostPath(repo);
-}
 
 /** Teams declared by the followed repositories, with the repositories that declare each. */
 const declared = computed(() => {

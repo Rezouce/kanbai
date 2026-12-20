@@ -103,7 +103,7 @@ const unreadableRules = computed(() =>
         item.rules.status !== 'ok' &&
         tasks.value.some((task) => repoHostPath(task.ref.repo) === repoHostPath(item.repo)),
     )
-    .map((item) => item.name ?? repoHostPath(item.repo)),
+    .map((item) => repoLabel(item.repo)),
 );
 async function loadRepos(): Promise<void> {
   const body = await reposApi.call((api) => api.api.repos.$get({ query: { cached: 'true' } }));

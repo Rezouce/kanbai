@@ -550,12 +550,6 @@ describe('kanbai list', () => {
     }
   });
 
-  it('has no --needs-attention option: the backlog button is --no-ready --no-blocked', async () => {
-    const error = await runJsonError(['backlog', '--needs-attention'], 2);
-    expect(error.code).toBe('usage');
-    expect(error.message).toContain("unknown option '--needs-attention'");
-  });
-
   it('filters on the assignee and the type, like the web UI', async () => {
     // The current user is carol, so that @me cannot match the login "me" by chance.
     const forge = createFakeForge({

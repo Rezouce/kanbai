@@ -1,6 +1,8 @@
 // Only Node imports and erasable types: the release scripts (scripts/release-check.js,
-// scripts/publish-release.js) load this file with Node's type stripping, without a build.
+// scripts/publish-release.js, scripts/smoke.js) load this file with Node's type stripping, without
+// a build.
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 
 export type ReleaseVersion = readonly [number, number, number];
 
@@ -31,6 +33,49 @@ export function parseReleaseVersion(text: string): ReleaseVersion | null {
   if (match === null) return null;
   const version = [Number(match[1]), Number(match[2]), Number(match[3])] as const;
   return version.every((part) => Number.isSafeInteger(part)) ? version : null;
+}
+
+/**
+ * The version in `package/package.json` of a package tarball (`npm pack`, `pnpm pack`), or null
+ * when the file is not a gzipped tarball of the `kanbai` package.
+ */
+export function tarballVersion(tarball: Uint8Array): string | null {
+  let tar: Buffer;
+  try {
+    tar = gunzipSync(tarball);
+  } catch {
+    return null;
+  }
+  // ustar: a 512-byte header (name 0-100, size in octal 124-136, name prefix 345-500), then the
+  // content padded to 512 bytes.
+  for (let offset = 0; offset + 512 <= tar.length;) {
+    const header = tar.subarray(offset, offset + 512);
+    const text = (start: number, end: number) =>
+      header.subarray(start, end).toString('utf8').replace(/\0.*$/s, '');
+    const name = text(0, 100);
+    if (name === '') return null;
+    const size = Number.parseInt(text(124, 136).trim() || '0', 8);
+    if (!Number.isSafeInteger(size)) return null;
+    if ([text(345, 500), name].filter(Boolean).join('/') === 'package/package.json') {
+      try {
+        const manifest: unknown = JSON.parse(
+          tar.subarray(offset + 512, offset + 512 + size).toString('utf8'),
+        );
+        return typeof manifest === 'object' &&
+          manifest !== null &&
+          'name' in manifest &&
+          manifest.name === 'kanbai' &&
+          'version' in manifest &&
+          typeof manifest.version === 'string'
+          ? manifest.version
+          : null;
+      } catch {
+        return null;
+      }
+    }
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  return null;
 }
 
 /** Negative when `a` is older than `b`, 0 when equal, positive when newer. */

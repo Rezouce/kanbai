@@ -25,7 +25,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { parseReleaseVersion, readVersion, RELEASE_PACKAGE } from '../packages/cli/src/version.ts';
+import {
+  parseReleaseVersion,
+  readVersion,
+  RELEASE_PACKAGE,
+  tarballVersion,
+} from '../packages/cli/src/version.ts';
 
 const run = promisify(execFile);
 const WINDOWS = process.platform === 'win32';
@@ -160,7 +165,13 @@ ${guide}`);
 
     if (process.env.KANBAI_RELEASE_DIR) {
       await mkdir(process.env.KANBAI_RELEASE_DIR, { recursive: true });
-      await copyFile(tarball, join(process.env.KANBAI_RELEASE_DIR, RELEASE_PACKAGE));
+      const copied = join(process.env.KANBAI_RELEASE_DIR, RELEASE_PACKAGE);
+      await copyFile(tarball, copied);
+      // The check scripts/publish-release.js applies to the file it gets.
+      const packaged = tarballVersion(await readFile(copied));
+      if (packaged !== readVersion()) {
+        fail(`${copied} holds the kanbai package ${packaged}, not ${readVersion()}.`);
+      }
       console.log(`\n  kanbai.tgz copied to ${process.env.KANBAI_RELEASE_DIR}.`);
     }
     step('Smoke test passed.');
@@ -264,15 +275,17 @@ async function withServer(kanbai, cwd, env, check) {
   }
 }
 
-/** Answers the update check of the installed kanbai, after `delayMs`, with a release `version` that has its package. */
+/**
+ * Answers the update check of the installed kanbai, after `delayMs`, with a release `version`
+ * that has its package. Any other request fails: nothing reaches GitHub.
+ */
 function githubReleasePreload(version, delayMs) {
   return `
-const realFetch = globalThis.fetch;
 const release = { tag_name: 'v${version}', assets: [{ name: '${RELEASE_PACKAGE}', state: 'uploaded' }] };
 globalThis.fetch = (input, init) =>
   String(input) === 'https://api.github.com/repos/Rezouce/kanbai/releases/latest'
     ? new Promise((resolve) => setTimeout(() => resolve(Response.json(release)), ${delayMs}))
-    : realFetch(input, init);
+    : Promise.reject(new Error('smoke: no request to ' + String(input) + ' leaves this machine'));
 `;
 }
 

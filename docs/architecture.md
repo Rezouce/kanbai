@@ -215,33 +215,37 @@ Implemented in `packages/server/src/`:
   notice (none for a pre-release); then again with a late answer and stderr closed by the reader,
   and checks that the server still answers. pnpm and npm run with no shell when their JavaScript
   entry or pnpm's own executable is found, through the shell otherwise. It needs the npm
-  registry, for the dependencies. With `KANBAI_RELEASE_DIR`, it copies the `kanbai.tgz` that
-  passed every check there.
+  registry, for the dependencies; any other request of the installed kanbai fails. With
+  `KANBAI_RELEASE_DIR`, it copies the `kanbai.tgz` that passed every check there, and checks the
+  copy as `publish-release.js` will (`tarballVersion`).
 - Versions (`packages/cli/src/version.ts`): `readVersion`, `parseReleaseVersion` (`x.y.z`),
-  `compareVersions`, `tagRefusal` and `RELEASE_PACKAGE` (`kanbai.tgz`, the one file a release
+  `compareVersions`, `tagRefusal`, `tarballVersion` (the version a package tarball holds) and `RELEASE_PACKAGE` (`kanbai.tgz`, the one file a release
   attaches). It imports only Node and uses erasable types, so the release scripts import the
   `.ts` file directly (Node type stripping), with no build.
 - Releases (`.github/workflows/release.yml`): set the version in `packages/cli/package.json`,
   merge it, then push the tag `v<version>` on that commit. Only stable versions are released, as
   ordinary GitHub releases: the version must be one `kanbai serve` compares (`x.y.z`) and the tag
   `v<version>` (`scripts/release-check.js`). The workflow calls the CI workflow
-  (`workflow_call`), whose token is read-only: on a tag it checks the tag before installing
-  anything, and keeps the `kanbai.tgz` that `pnpm smoke` tested as an artifact (30 days, as long
+  (`workflow_call`), whose token is read-only: on a tag each of its jobs checks the tag before
+  installing anything, and keeps the `kanbai.tgz` that `pnpm smoke` tested as an artifact (30 days, as long
   as a failed job can be re-run). Only the `publish` job may write, and it installs nothing: its
   actions are pinned to a commit, its checkout fetches two files (`scripts/publish-release.js`,
   `packages/cli/src/version.ts`) with the job's token and does not keep it, and its last step
   gets the token as `GH_TOKEN`. Publish jobs run one at a time, in the order they reach the queue
   (`concurrency` with `queue: max`: up to 100 waiting; past that, GitHub cancels the new
   arrival, whose run is re-run by hand). `publish-release.js` publishes only a file named
-  `kanbai.tgz` that holds the kanbai package of the tag's version. It refuses a tag that does
+  `kanbai.tgz` that holds the kanbai package of the tag's version (the rule of
+  `release-check.js`). It refuses a tag that does
   not lead to the tested commit, before the upload and again before publishing. It creates the
   release as a draft with that file and generated notes (a re-run puts its own file in the draft
-  it finds), checks that the draft's file has the tested file's sha256 digest, then publishes it
+  it finds), checks again the tag, then that the draft's file has the tested file's sha256
+  digest, then publishes it
   as a stable release, marked "Latest" only when it is newer than every published stable release
-  (all the pages of the list). A re-run on a release already public with the same file stops with
-  success; without it, the job fails and says how to fix it. A draft is never the latest release,
-  so `releases/latest/download/kanbai.tgz` (the README's install command) never points at a
-  release without its package. `packages/cli/src/publish-release.test.ts` runs both scripts
+  (all the pages of the list, read after the upload). A re-run on a release already public with
+  the same file stops with success; without it, or as a pre-release, the job fails and says how
+  to fix it. A draft is never the latest release, so for the releases this workflow makes,
+  `releases/latest/download/kanbai.tgz` (the README's install command) never points at a
+  release without its package. A release made by hand on GitHub has no such check. `packages/cli/src/publish-release.test.ts` runs both scripts
   against a fake `gh`, and checks that the workflows hand the tested file to them. Enabled on the
   repository: a tag ruleset that forbids moving or deleting `v*` tags, and immutable releases, so
   that a published package can never be replaced.

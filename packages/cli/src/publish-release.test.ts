@@ -31,7 +31,11 @@ const find = (tag) => state.releases.find((release) => release.tag === tag);
 const attach = (release, file) => {
   const digest = 'sha256:' + createHash('sha256').update(readFileSync(file)).digest('hex');
   release.assets = release.assets.filter((asset) => asset.name !== basename(file));
-  release.assets.push({ name: basename(file), state: state.upload ?? 'uploaded', digest });
+  release.assets.push({
+    name: basename(file),
+    state: state.upload ?? 'uploaded',
+    digest: state.uploadDigest ?? digest,
+  });
   if (state.moveTagOnUpload) state.tags[release.tag] = { type: 'commit', sha: 'moved' };
 };
 const fail = (message) => {
@@ -107,6 +111,8 @@ interface Repository {
   readonly tags?: Record<string, { readonly type: string; readonly sha: string }>;
   readonly objects?: Record<string, { readonly type: string; readonly sha: string }>;
   readonly upload?: string;
+  /** The digest GitHub reports for an uploaded file, when it is not the file's own. */
+  readonly uploadDigest?: string;
   readonly moveTagOnUpload?: boolean;
   readonly immutable?: boolean;
 }
@@ -220,6 +226,17 @@ describe('scripts/publish-release.js', () => {
     expect(result.release?.draft).toBe(false);
   });
 
+  it('refuses a loop of annotated tags, and changes nothing', async () => {
+    const result = await publish({
+      tags: { 'v1.0.0': { type: 'tag', sha: 'outer' } },
+      objects: { outer: { type: 'tag', sha: 'inner' }, inner: { type: 'tag', sha: 'outer' } },
+      releases: [],
+    });
+    expect(result.code).toBe(1);
+    expect(result.output).toContain('The tag v1.0.0 leads to a loop of tags.');
+    expect(result.writes).toEqual([]);
+  });
+
   it('puts the tested package in a draft left by an earlier run, then publishes it', async () => {
     for (const assets of [
       [{ name: 'kanbai.tgz', state: 'starter' }],
@@ -238,14 +255,15 @@ describe('scripts/publish-release.js', () => {
   });
 
   it('refuses a file that is not the kanbai package of the tag, and changes nothing', async () => {
-    for (const [content, found] of [
-      [Buffer.from('{"name":"kanbai"}'), 'null'],
-      [tarball({ name: 'kanbai', version: '0.9.0' }), '0.9.0'],
-      [tarball({ name: 'other', version: '1.0.0' }), 'null'],
+    for (const [content, refusal] of [
+      [Buffer.from('{"name":"kanbai"}'), 'is not a kanbai package.'],
+      [tarball({ name: 'other', version: '1.0.0' }), 'is not a kanbai package.'],
+      [tarball({ name: 'kanbai', version: '0.9.0' }), 'The tag v1.0.0 is not v0.9.0'],
+      [tarball({ name: 'kanbai', version: '1.0.0-beta.1' }), 'only stable versions are released'],
     ] as const) {
       const result = await publish({ releases: [] }, { content });
       expect(result.code).toBe(1);
-      expect(result.output).toContain(`is not the kanbai 1.0.0 package (found: ${found})`);
+      expect(result.output).toContain(refusal);
       expect(result.writes).toEqual([]);
     }
   });
@@ -270,12 +288,31 @@ describe('scripts/publish-release.js', () => {
     });
   });
 
+  it('refuses a public pre-release with this package, and says how to fix it', async () => {
+    const content = tarball({ name: 'kanbai', version: '1.0.0' });
+    const { createHash } = await import('node:crypto');
+    const digest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
+    const assets = [{ ...UPLOADED[0], digest }];
+    const release = { tag: 'v1.0.0', draft: false, prerelease: true, assets };
+    const result = await publish({ releases: [release as Release] }, { content });
+    expect(result.code).toBe(1);
+    expect(result.output).toContain('but as a pre-release. Clear "Set as a pre-release"');
+    expect(result.writes).toEqual([]);
+  });
+
   it('refuses a public release without this package, and says how to fix it', async () => {
     const release = { tag: 'v1.0.0', draft: false, assets: [] };
     const editable = await publish({ releases: [release] });
     expect(editable.code).toBe(1);
     expect(editable.output).toContain('Attach the kanbai.tgz of this run');
     expect(editable.writes).toEqual([]);
+
+    // Another kanbai.tgz (of another commit) is not this package either.
+    const other = [{ name: 'kanbai.tgz', state: 'uploaded', digest: 'sha256:of-another-commit' }];
+    const replaced = await publish({ releases: [{ tag: 'v1.0.0', draft: false, assets: other }] });
+    expect(replaced.code).toBe(1);
+    expect(replaced.output).toContain('already published, without this kanbai.tgz');
+    expect(replaced.writes).toEqual([]);
 
     const immutable = await publish({ releases: [release], immutable: true });
     expect(immutable.code).toBe(1);
@@ -310,6 +347,16 @@ describe('scripts/publish-release.js', () => {
     expect(result.code).toBe(1);
     expect(result.output).toContain('is not the tested file (state: starter');
     expect(result.release?.draft).toBe(true);
+  });
+
+  it('keeps the draft when the uploaded file is not the tested one', async () => {
+    const result = await publish({ releases: [], uploadDigest: 'sha256:replaced' });
+    expect(result.code).toBe(1);
+    expect(result.output).toContain(
+      'is not the tested file (state: uploaded, digest: sha256:replaced): v1.0.0 stays a draft.',
+    );
+    expect(result.release?.draft).toBe(true);
+    expect(result.writes.some((call) => call.startsWith('release edit'))).toBe(false);
   });
 
   it('refuses an answer of GitHub it cannot read, and changes nothing', async () => {
@@ -388,24 +435,28 @@ describe('the release workflow', () => {
     expect(Object.keys(last?.env ?? {})).toEqual(['GH_TOKEN', 'GH_REPO']);
   });
 
-  it('stops a tag push on a refused tag, before installing anything', async () => {
+  it('stops a tag push on a refused tag, in every job, before installing anything', async () => {
     const ci = await workflow('ci.yml');
-    const ciSteps = ci.jobs.ci?.steps ?? [];
-    const check = ciSteps.findIndex((step) =>
-      step.run?.startsWith('node scripts/release-check.js'),
-    );
-    const install = ciSteps.findIndex((step) => step.run?.startsWith('pnpm install'));
-    expect(check).toBeGreaterThan(-1);
-    expect(check).toBeLessThan(install);
-    expect(ciSteps[check]).toEqual({
-      name: 'Check the release tag',
-      if: "startsWith(github.ref, 'refs/tags/')",
-      run: 'node scripts/release-check.js check "$GITHUB_REF_NAME"',
-    });
-    // A failed check fails the job: nothing lets the next steps run anyway.
-    expect(ci.jobs.ci?.['continue-on-error']).toBeUndefined();
-    for (const step of ciSteps.slice(check + 1)) {
-      expect(step.if ?? '').not.toMatch(/always\(\)|failure\(\)/);
+    expect(Object.keys(ci.jobs)).toEqual(['ci', 'e2e']);
+    for (const job of Object.values(ci.jobs)) {
+      const check = job.steps.findIndex((step) =>
+        step.run?.startsWith('node scripts/release-check.js'),
+      );
+      const install = job.steps.findIndex((step) => step.run?.startsWith('pnpm install'));
+      expect(check).toBeGreaterThan(-1);
+      expect(check).toBeLessThan(install);
+      expect(job.steps[check]).toEqual({
+        name: 'Check the release tag',
+        if: "startsWith(github.ref, 'refs/tags/')",
+        run: 'node scripts/release-check.js check "$GITHUB_REF_NAME"',
+      });
+      // A failed check fails the job: nothing lets the next steps run anyway, but the upload of
+      // the Playwright report, which only reads.
+      expect(job['continue-on-error']).toBeUndefined();
+      for (const step of job.steps.slice(check + 1)) {
+        if (step.with?.name === 'playwright-report') continue;
+        expect(step.if ?? '').not.toMatch(/always\(\)|failure\(\)/);
+      }
     }
     const release = await workflow('release.yml');
     expect(release.jobs).toMatchObject({ publish: { needs: 'checks' } });

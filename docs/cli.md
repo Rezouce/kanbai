@@ -412,12 +412,13 @@ Then stop kanbai serve (Ctrl+C) and start it again.
 ```
 
 When the release has no package uploaded, the install line gives way to its page and the command
-that fetches that version's sources, on a line of its own:
+that fetch that version's sources (`refs/tags/`: the tag, even when a branch has the same name):
 
 ```text
 Its package is not attached yet: see https://github.com/Rezouce/kanbai/releases/tag/v0.2.0. To build that version from the sources, run:
-  git clone --branch v0.2.0 https://github.com/Rezouce/kanbai.git
-then follow the build steps of its README.
+  git clone https://github.com/Rezouce/kanbai.git kanbai-0.2.0 && cd kanbai-0.2.0
+  git checkout refs/tags/v0.2.0
+then, in that folder, the build commands of its README that follow the clone.
 ```
 
 The check runs in the background once the URL is printed: the command does not wait for it. It

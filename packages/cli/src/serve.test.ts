@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEFAULT_PORT as SERVER_DEFAULT_PORT, type RunningServer } from '@kanbai/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   createServicesFromEnv,
   DEFAULT_PORT,
@@ -275,6 +275,32 @@ describe('kanbai serve update check', () => {
     await settled();
   });
 
+  it('drops the notice when an asynchronous stderr rejects it', async () => {
+    const escaped: unknown[] = [];
+    const record = (reason: unknown) => escaped.push(reason);
+    process.on('unhandledRejection', record);
+    onTestFinished(() => {
+      process.off('unhandledRejection', record);
+    });
+    // Not a vi.fn: it would handle the promise it returns, to record how it settled.
+    let calls = 0;
+    const stderr = (() => {
+      calls += 1;
+      return Promise.reject(new Error('EPIPE'));
+    }) as () => void;
+    const result = await run(
+      ['--port', '0', '--no-open'],
+      { fetch: latest() },
+      { serverServices: fakeServicesInRealMode, stderr },
+      '0.1.0',
+    );
+    expect(result.code).toBe(0);
+    await vi.waitFor(() => expect(calls).toBe(1));
+    await settled();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(escaped).toEqual([]);
+  });
+
   it('asks with the global fetch when none is given', async () => {
     const fetchMock = latest();
     vi.stubGlobal('fetch', fetchMock);
@@ -349,6 +375,32 @@ describe('kanbai serve update check', () => {
     await server?.close();
     expect(signal?.aborted).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(result.stderr()).toBe('');
+  });
+
+  it('prints nothing when GitHub answers after the server started to close', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    // Ignores the abort: the answer arrives anyway, once close() has begun.
+    const late = vi.fn<typeof fetch>(
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const result = start(
+      ['--port', '0', '--no-open'],
+      { fetch: late },
+      { serverServices: fakeServicesInRealMode },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    await vi.waitFor(() => expect(late).toHaveBeenCalledOnce());
+    const server = result.server();
+    servers = servers.filter((open) => open !== server);
+    const closed = server?.close();
+    answer(Response.json(RELEASE));
+    await closed;
+    await settled();
     expect(result.stderr()).toBe('');
   });
 

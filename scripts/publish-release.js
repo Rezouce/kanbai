@@ -99,7 +99,7 @@ function getRelease(id) {
 }
 
 /** The release `id` and whether its file `name` is fully uploaded with `digest`. */
-async function holdsPackage(id, name, digest) {
+async function releasePackage(id, name, digest) {
   const release = await getRelease(id);
   const asset = release.assets.find((entry) => entry.name === name);
   return { release, asset, held: asset?.state === 'uploaded' && asset.digest === digest };
@@ -127,15 +127,15 @@ async function publish(tag, file, commit) {
   if (packaged === null) throw new Error(`${file} is not a kanbai package.`);
   const refusal = tagRefusal(tag, packaged);
   if (refusal !== null) throw new Error(`${file}: ${refusal}`);
-  // Not null: tagRefusal accepts only x.y.z.
   const version = parseReleaseVersion(packaged);
+  if (version === null) throw new Error(`${file}: ${packaged} is not x.y.z.`);
   const digest = `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
   await checkTag(tag, commit);
 
   const { release: listed } = await findRelease(tag);
   if (listed !== undefined && !listed.draft) {
     // A re-run after GitHub published it but failed to answer: done if it holds this package.
-    const { release: published, held } = await holdsPackage(listed.id, name, digest);
+    const { release: published, held } = await releasePackage(listed.id, name, digest);
     if (held && !published.prerelease) return 'already';
     if (held) {
       throw new Error(
@@ -173,7 +173,7 @@ async function publish(tag, file, commit) {
   await checkTag(tag, commit);
   const { releases, release: draft } = await findRelease(tag);
   if (draft === undefined) throw new Error(`The draft of ${tag} is missing.`);
-  const { asset, held } = await holdsPackage(draft.id, name, digest);
+  const { asset, held } = await releasePackage(draft.id, name, digest);
   if (!held) {
     throw new Error(
       `${name} in the draft of ${tag} is not the tested file (state: ${asset?.state ?? 'missing'}, digest: ${asset?.digest ?? 'none'}): ${tag} stays a draft.`,

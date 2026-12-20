@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { updateNotice } from './update-check.js';
 
@@ -88,6 +89,14 @@ describe('updateNotice', () => {
     ]) {
       expect(await updateNotice('0.1.0', answering(200, release('v0.2.0', assets)))).toBe(missing);
     }
+  });
+
+  it('clones as the README does, so the README commands after its clone line run as written', async () => {
+    const readme = await readFile(new URL('../../../README.md', import.meta.url), 'utf8');
+    const text = await updateNotice('0.1.0', answering(200, release('v0.2.0', [])));
+    const clone = text?.split('\n').find((line) => line.includes('git clone'));
+    expect(clone).toBeDefined();
+    expect(readme.split('\n')).toContain(clone?.trim());
   });
 
   it('says nothing when GitHub refuses, even with a newer release in the body', async () => {

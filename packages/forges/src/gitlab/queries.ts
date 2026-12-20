@@ -98,7 +98,6 @@ export const GITLAB_TASK_BUNDLE_QUERY_WITH_STATUS = glTaskBundleQuery(true);
 /** What a batched query reads of each project (`a<i>: project(fullPath: $p<i>)`). */
 const glBacklogShape = (withStatus: boolean): BatchShape => ({
   operation: 'KanbaiBacklog',
-  unitVariables: '',
   sharedVariables:
     '$rulesPaths: [String!]!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
   fields: `...KanbaiProject
@@ -133,7 +132,6 @@ export const GITLAB_OPEN_ISSUES_PAGE_QUERY_WITH_STATUS = glOpenIssuesPageQuery(t
 /** First step of the sprint board: the project, its labels and milestones. */
 const GL_SPRINT_BOARD_SHAPE: BatchShape = {
   operation: 'KanbaiSprintBoard',
-  unitVariables: '',
   sharedVariables: '$rulesPaths: [String!]!, $includeLabels: Boolean!',
   fields: `...KanbaiProject
     ${GL_LABELS_SELECTION}
@@ -159,7 +157,6 @@ const glSprintIssuesShape = (withStatus: boolean): BatchShape => ({
 
 const GL_MILESTONES_SHAPE: BatchShape = {
   operation: 'KanbaiMilestones',
-  unitVariables: '',
   sharedVariables: '',
   fields: GL_MILESTONES_SELECTION,
   fragments: [GL_MILESTONE_FRAGMENT],
@@ -167,7 +164,6 @@ const GL_MILESTONES_SHAPE: BatchShape = {
 
 const GL_RULES_SHAPE: BatchShape = {
   operation: 'KanbaiRules',
-  unitVariables: '',
   sharedVariables: '$rulesPaths: [String!]!',
   fields: '...KanbaiProject',
   fragments: [GL_PROJECT_FRAGMENT],

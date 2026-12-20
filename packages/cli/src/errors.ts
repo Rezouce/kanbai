@@ -28,7 +28,7 @@ export class UsageError extends Error {
   }
 }
 
-export interface CliFailure {
+interface CliFailure {
   readonly exitCode: ExitCode;
   readonly output: CliErrorOutput;
 }

@@ -3,8 +3,6 @@
  * and the milestone summaries, still agree. See `docs/forge-conventions.md`, "Sprints".
  */
 import {
-  inSprint,
-  parseMilestoneDescription,
   type MilestoneSummaryRow,
   type SprintClosingRecord,
   type SprintId,
@@ -13,7 +11,7 @@ import { SP_TOLERANCE } from '../domain/story-points.js';
 import type { IssueSnapshot, RepoRef, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import { describeRepo, errorMessage, type RepoWarning } from './common.js';
-import { findSprintMilestone, sprintRecordsOf } from './sprint-history.js';
+import { findSprintMilestone, readMilestoneSummary, sprintRecordsOf } from './sprint-history.js';
 import {
   findSprint,
   type ClosingSprintsRead,
@@ -68,8 +66,6 @@ export type SprintMismatch =
       readonly row: MilestoneSummaryRow;
       readonly message: string;
     };
-
-export type SprintMismatchCode = SprintMismatch['code'];
 
 export type CheckConsistencyResult =
   | {
@@ -141,25 +137,15 @@ export function createSprintConsistency(context: SprintConsistencyContext): Spri
     const title = sprint.name;
     const milestone = findSprintMilestone(read.milestones, repo, number, team);
     if (milestone === undefined) return [];
-    const summary = parseMilestoneDescription(milestone.description).summary;
-    if (summary === undefined || !inSprint(summary, number, team)) {
+    const summaryState = readMilestoneSummary(milestone, repo, number, team);
+    if (summaryState.kind === 'missing') {
       // An open milestone without summary is a sprint that is not closed yet.
       if (milestone.state === 'open') return [];
-      return [
-        {
-          code: 'missing-summary',
-          repo,
-          message: `The ${title} milestone of ${describeRepo(repo)} is closed but has no KanbAI summary.`,
-        },
-      ];
+      return [{ ...summaryState.warning, repo }];
     }
     const mismatches: SprintMismatch[] = [];
-    if (summary.kind === 'corrupted') {
-      mismatches.push({
-        code: 'corrupted-summary',
-        repo,
-        message: `The summary in the ${title} milestone of ${describeRepo(repo)} was edited and cannot be read.`,
-      });
+    if (summaryState.kind === 'corrupted') {
+      mismatches.push({ ...summaryState.warning, repo });
     }
     let issues: readonly IssueSnapshot[];
     try {
@@ -172,7 +158,7 @@ export function createSprintConsistency(context: SprintConsistencyContext): Spri
       });
       return mismatches;
     }
-    const rows = summary.kind === 'summary' ? summary.rows : null;
+    const rows = summaryState.kind === 'summary' ? summaryState.rows : null;
     const numbers = [
       ...new Set([...(rows ?? []).map((row) => row.issue), ...issues.map((issue) => issue.number)]),
     ].sort((a, b) => a - b);

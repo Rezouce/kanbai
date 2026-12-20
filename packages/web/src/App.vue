@@ -102,7 +102,7 @@ onMounted(() => {
         <span
           class="inline-flex size-8 items-center justify-center rounded-[9px] bg-accent text-on-accent"
         >
-          <AppIcon name="layout" :size="18" />
+          <AppIcon name="kanban" :size="18" />
         </span>
         <span class="text-lg font-semibold">KanbAI</span>
       </div>

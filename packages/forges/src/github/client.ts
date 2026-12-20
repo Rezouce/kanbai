@@ -16,7 +16,7 @@ import { normalizeHost, resolveHost } from '../auth/host.js';
 import { graphqlPages, type PageOfNodes } from '../graphql-batch.js';
 import type { z } from 'zod';
 import type { RetryOptions } from '../retry.js';
-import { byCreation, type FetchLike } from '../forge-http.js';
+import { byCreation, issueKey, type FetchLike } from '../forge-http.js';
 import { createGitHubBundles } from './bundles.js';
 import {
   commentOf,
@@ -108,8 +108,6 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
    * skips the check that they are not pull requests. Writes always check.
    */
   const knownIssues = new Set<string>();
-  const issueKey = (path: string, number: number): string =>
-    `${path.toLowerCase()}#${String(number)}`;
   const markKnownIssue = (path: string, number: number): void => {
     knownIssues.add(issueKey(path, number));
   };

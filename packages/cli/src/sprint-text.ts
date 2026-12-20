@@ -1,12 +1,4 @@
-import {
-  STATUSES,
-  formatStoryPoints,
-  sprintName,
-  statusDisplayName,
-  type RepoRef,
-  type StoryPoints,
-  type TaskRef,
-} from '@kanbai/core';
+import { STATUSES, sprintName, statusDisplayName, type RepoRef, type TaskRef } from '@kanbai/core';
 import type {
   SprintCapacityOutput,
   SprintCheckOutput,
@@ -15,20 +7,18 @@ import type {
   SprintShowOutput,
   SprintTimeOutput,
 } from './output.js';
-import { formatDuration, formatItems, repoHostPath, table } from './text.js';
+import { formatDuration, formatItems, formatSp, repoHostPath, table } from './text.js';
 
 /*
  * Text output of `kanbai sprint …`, for humans. Agents should use `--json`: this format may change.
  */
 
 /** `<host>/<path>#<number>`: a reference every command resolves, whatever else is followed. */
-export function fullRef(ref: TaskRef): string {
+function fullRef(ref: TaskRef): string {
   return `${repoHostPath(ref.repo)}#${String(ref.number)}`;
 }
 
-function sp(value: StoryPoints | null): string {
-  return value === null ? '-' : `${formatStoryPoints(value)} SP`;
-}
+const sp = formatSp;
 
 function repos(list: readonly { readonly repo: RepoRef }[]): string {
   return list.map(({ repo }) => repoHostPath(repo)).join(', ');
@@ -69,7 +59,6 @@ export function formatSprintBoard(output: SprintShowOutput): string {
 }
 
 function capacityLine(capacity: SprintCapacityOutput): string {
-  if (capacity.sprints.length === 0) return 'Capacity: no closed sprint yet.';
   const values = capacity.sprints.map(
     (sprint) => `sprint ${String(sprint.sprint)}: ${sp(sprint.plannedDoneSp)}`,
   );

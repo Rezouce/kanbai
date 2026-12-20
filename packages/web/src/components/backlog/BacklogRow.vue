@@ -12,7 +12,15 @@ import { taskPath, type TaskBody } from '../task/task.js';
 import TypePillSelect from '../task/TypePillSelect.vue';
 import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
 import UserAvatar from '../ui/UserAvatar.vue';
-import { PRIORITIES, priorityOf, rowState, type BacklogItem, type Priority } from './backlog.js';
+import {
+  isInteractiveTarget,
+  PRIORITIES,
+  priorityOf,
+  ROW_STRIPES,
+  rowState,
+  type BacklogItem,
+  type Priority,
+} from './backlog.js';
 import { parseStoryPoints } from '../../decimal.js';
 import { repoHostPath } from '../repositories/repositories.js';
 
@@ -65,14 +73,6 @@ const router = useRouter();
 const { send } = useApi();
 
 const state = computed(() => rowState(props.item));
-
-const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
-  blocked: 'bg-danger',
-  attention: 'bg-warning',
-  'in-progress': 'bg-accent',
-  ready: 'bg-success',
-  none: 'bg-transparent',
-};
 
 async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>): Promise<void> {
   let result;
@@ -134,8 +134,7 @@ const onSelect = (event: Event): string => (event.target as HTMLSelectElement).v
  * control or ends a text selection.
  */
 function onRowClick(event: MouseEvent): void {
-  const target = event.target as Element | null;
-  if (target?.closest('a, button, input, select, textarea, label') != null) return;
+  if (isInteractiveTarget(event)) return;
   if ((window.getSelection()?.toString() ?? '') !== '') return;
   if (props.selection !== undefined) {
     if (!selectDisabled.value) emit('toggle', !props.selection.selected);
@@ -167,7 +166,7 @@ function onRowClick(event: MouseEvent): void {
   >
     <span
       class="absolute inset-y-0 left-0 w-1"
-      :class="STRIPES[state.state]"
+      :class="ROW_STRIPES[state.state]"
       :title="state.label"
       aria-hidden="true"
       data-testid="row-state"

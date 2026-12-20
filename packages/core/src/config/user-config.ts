@@ -30,7 +30,7 @@ const repoEntrySchema = z.strictObject({
 });
 
 /** A team key as the configuration accepts it. */
-export const teamKeySchema = z.string().regex(TEAM_KEY_PATTERN, {
+const teamKeySchema = z.string().regex(TEAM_KEY_PATTERN, {
   error: 'expected a lowercase kebab-case team key (a-z, 0-9 and single hyphens)',
 });
 

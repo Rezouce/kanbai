@@ -1,4 +1,4 @@
-import { refuse, resolveRepoFilter, unwrap, type RepoRef } from '@kanbai/core';
+import { refuse, resolveRepoFilter, unwrap, type RepoRef, type TaskRef } from '@kanbai/core';
 import { normalizeHost, type Services } from '@kanbai/forges';
 import { z } from 'zod';
 
@@ -78,3 +78,16 @@ export const taskParam = z.strictObject({
 
 /** An empty value stands for "none": `?assignee=` matches the unassigned tasks. */
 export const orNone = z.string().transform((value) => (value === '' ? null : value));
+
+/** A boolean query flag (`?flag=true` or `?flag=false`). */
+export const booleanFlag = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+/** Resolves a `(host, path, number)` task reference against the followed repositories. */
+export async function followedTaskRef(
+  services: Services,
+  host: string,
+  path: string,
+  number: number,
+): Promise<TaskRef> {
+  return { repo: await followedRepo(services, host, path), number };
+}

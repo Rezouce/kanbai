@@ -13,7 +13,7 @@ import { finishHint } from './text.js';
 import { updateNotice } from './update-check.js';
 import { readVersion } from './version.js';
 
-export type { CliRuntime, CommandContext, JsonOption } from './command-context.js';
+export type { CliRuntime } from './command-context.js';
 
 const HELP_FOOTER = `
 Tasks are referenced as <repo-path>#<number> (acme/api#12, group/sub/web#7), prefixed with
@@ -76,7 +76,7 @@ export async function runCli(
 }
 
 /** Whether errors are printed as JSON. Read when commander writes an error, so it can change. */
-export interface JsonMode {
+interface JsonMode {
   json: boolean;
 }
 

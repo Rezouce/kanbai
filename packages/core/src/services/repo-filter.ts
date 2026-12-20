@@ -1,5 +1,5 @@
 import type { RepoRef } from '../domain/types.js';
-import type { Refusal } from './common.js';
+import { normalizeRepoPath, type Refusal } from './common.js';
 
 /** A repository filter that names no repository: empty, or only slashes and spaces. */
 export type InvalidRepoFilterRefusal = Refusal<'invalid-repo', null>;
@@ -60,8 +60,5 @@ export function resolveRepoFilter(input: string, followed: readonly RepoRef[]): 
 }
 
 function normalize(text: string): string {
-  return text
-    .trim()
-    .replace(/^\/+|\/+$/g, '')
-    .toLowerCase();
+  return normalizeRepoPath(text).toLowerCase();
 }

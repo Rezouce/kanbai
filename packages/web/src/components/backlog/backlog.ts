@@ -2,6 +2,7 @@ import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
 import { repoHostPath, type FollowedRepository } from '../repositories/repositories.js';
+import { STATUS_LABELS } from '../task/task.js';
 import type { PillTone } from '../ui/pill.js';
 
 type BacklogBody = InferResponseType<ApiClient['api']['backlog']['$get'], 200>;
@@ -22,19 +23,13 @@ export const PRIORITIES: readonly { value: Priority; label: string; tone: PillTo
 ];
 
 /** Statuses of the backlog. Done and abandoned tasks are closed, so never in it. */
-export const BACKLOG_STATUSES: readonly { value: Status; label: string; tone: PillTone }[] = [
-  { value: 'todo', label: 'To do', tone: 'neutral' },
-  { value: 'in-progress', label: 'In progress', tone: 'accent' },
+const BACKLOG_STATUSES: readonly { value: Status; label: string }[] = [
+  { value: 'todo', label: STATUS_LABELS.todo },
+  { value: 'in-progress', label: STATUS_LABELS['in-progress'] },
 ];
 
 export function priorityOf(priority: Priority): { label: string; tone: PillTone } {
   return PRIORITIES.find((item) => item.value === priority) ?? { label: priority, tone: 'neutral' };
-}
-
-export function statusOf(status: Status): { label: string; tone: PillTone } {
-  const known = BACKLOG_STATUSES.find((item) => item.value === status);
-  if (known !== undefined) return known;
-  return { label: status === 'done' ? 'Done' : 'Abandoned', tone: 'neutral' };
 }
 
 /** What the colored band on the left of a backlog row says. */
@@ -42,6 +37,21 @@ export interface RowState {
   readonly state: 'blocked' | 'attention' | 'in-progress' | 'ready' | 'none';
   /** Every state that applies, for the tooltip and screen readers: `Blocked · In progress`. */
   readonly label: string;
+}
+
+/** Left status stripe color class for each `RowState['state']` (backlog row and Kanban card). */
+export const ROW_STRIPES: Record<RowState['state'], string> = {
+  blocked: 'bg-danger',
+  attention: 'bg-warning',
+  'in-progress': 'bg-accent',
+  ready: 'bg-success',
+  none: 'bg-transparent',
+};
+
+/** Whether a click event landed inside an interactive control that should handle it itself. */
+export function isInteractiveTarget(event: MouseEvent): boolean {
+  const target = event.target as Element | null;
+  return target?.closest('a, button, input, select, textarea, label') != null;
 }
 
 /**
@@ -77,7 +87,7 @@ export function rowState(
         : item.ready
           ? 'ready'
           : 'none';
-  return { state, label: parts.length === 0 ? statusOf(item.status).label : parts.join(' · ') };
+  return { state, label: parts.length === 0 ? STATUS_LABELS[item.status] : parts.join(' · ') };
 }
 
 /** Order of the backlog list, as `GET /api/backlog` takes it in `sort`. */
@@ -164,7 +174,7 @@ export interface FilterGroup {
   readonly choices: readonly FilterChoice[];
 }
 
-export const FILTER_KEYS: readonly FilterKey[] = [
+const FILTER_KEYS: readonly FilterKey[] = [
   'repo',
   'type',
   'priority',

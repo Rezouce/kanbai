@@ -26,6 +26,7 @@ import {
 } from '../components/task/task.js';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
+import WarningList from '../components/ui/WarningList.vue';
 import { useApi } from '../composables/useApi.js';
 
 /**
@@ -143,14 +144,7 @@ onMounted(load);
       :error="reads.error.value"
       title="The task cannot be read."
     />
-    <ul
-      v-if="warnings.length > 0"
-      role="status"
-      class="m-0 flex list-none flex-col gap-1 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
-      data-testid="task-warnings"
-    >
-      <li v-for="(warning, index) in warnings" :key="index">{{ warning.message }}</li>
-    </ul>
+    <WarningList :warnings="warnings" data-testid="task-warnings" />
 
     <EmptyState v-if="problem" :title="problem.title" icon="alert" data-testid="task-problem">
       <template #description>

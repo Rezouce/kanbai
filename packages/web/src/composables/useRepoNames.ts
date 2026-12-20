@@ -1,7 +1,5 @@
-import { shallowRef, type ShallowRef } from 'vue';
-import type { ApiClient } from '../api.js';
 import { repoHostPath, repoKey } from '../components/repositories/repositories.js';
-import { useApi } from './useApi.js';
+import { createClientCache } from './useApi.js';
 
 /** A repository as the screens name it: its host and path. */
 export interface NamedRepo {
@@ -9,22 +7,20 @@ export interface NamedRepo {
   readonly path: string;
 }
 
-interface NamesState {
-  readonly names: ShallowRef<ReadonlyMap<string, string>>;
-  loaded: boolean;
-}
-
-/** One state per API client: the app has one; each test has its own, so tests stay apart. */
-const states = new WeakMap<ApiClient, NamesState>();
-
-function stateOf(api: ApiClient): NamesState {
-  let state = states.get(api);
-  if (state === undefined) {
-    state = { names: shallowRef(new Map()), loaded: false };
-    states.set(api, state);
+const useNamesMap = createClientCache<
+  ReadonlyMap<string, string>,
+  {
+    readonly names: readonly {
+      readonly host: string;
+      readonly path: string;
+      readonly name: string;
+    }[];
   }
-  return state;
-}
+>(
+  () => new Map(),
+  (client) => client.api.repos.names.$get(),
+  (body) => new Map(body.names.map((entry) => [repoKey(entry), entry.name])),
+);
 
 /**
  * The display names of the repositories (set on the Repositories screen), read once from
@@ -32,21 +28,10 @@ function stateOf(api: ApiClient): NamesState {
  * `host/path`; `refLabel` names a task (`Billing #12`, else `acme/api#12`).
  */
 export function useRepoNames() {
-  const { api, call } = useApi();
-  const state = stateOf(api);
-  if (!state.loaded) {
-    state.loaded = true;
-    void call((client) => client.api.repos.names.$get()).then((body) => {
-      if (body === undefined) {
-        state.loaded = false;
-        return;
-      }
-      state.names.value = new Map(body.names.map((entry) => [repoKey(entry), entry.name]));
-    });
-  }
+  const names = useNamesMap();
 
   /** The display name of a repository, null when it has none. */
-  const nameOf = (repo: NamedRepo): string | null => state.names.value.get(repoKey(repo)) ?? null;
+  const nameOf = (repo: NamedRepo): string | null => names.value.get(repoKey(repo)) ?? null;
 
   return {
     nameOf,
@@ -61,10 +46,10 @@ export function useRepoNames() {
     },
     /** Saves a name changed on the Repositories screen, so that every screen shows it. */
     setName: (repo: NamedRepo, name: string | null): void => {
-      const next = new Map(state.names.value);
+      const next = new Map(names.value);
       if (name === null) next.delete(repoKey(repo));
       else next.set(repoKey(repo), name);
-      state.names.value = next;
+      names.value = next;
     },
   };
 }

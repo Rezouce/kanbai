@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { useRepoNames } from '../../composables/useRepoNames.js';
-import { rowState } from '../backlog/backlog.js';
+import { isInteractiveTarget, ROW_STRIPES, rowState } from '../backlog/backlog.js';
 import { forgeLinkLabel, taskPath } from '../task/task.js';
 import AppPill from '../ui/AppPill.vue';
 import ForgeLink from '../ui/ForgeLink.vue';
@@ -33,14 +33,6 @@ const { repoLabel } = useRepoNames();
 const open = computed(() => props.item.status === 'todo' || props.item.status === 'in-progress');
 const state = computed(() => rowState(props.item));
 
-const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
-  blocked: 'bg-danger',
-  attention: 'bg-warning',
-  'in-progress': 'bg-accent',
-  ready: 'bg-success',
-  none: 'bg-transparent',
-};
-
 function onDragStart(event: DragEvent): void {
   event.dataTransfer?.setData('text/plain', props.item.ref);
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -48,8 +40,7 @@ function onDragStart(event: DragEvent): void {
 
 /** A click on the card opens the task, unless it lands on a control. */
 function onCardClick(event: MouseEvent): void {
-  const target = event.target as Element | null;
-  if (target?.closest('a, button, input, select, textarea, label') != null) return;
+  if (isInteractiveTarget(event)) return;
   void router.push(taskPath(props.item.ref));
 }
 </script>
@@ -71,7 +62,7 @@ function onCardClick(event: MouseEvent): void {
     <span
       v-if="open"
       class="absolute inset-y-0 left-0 w-1"
-      :class="STRIPES[state.state]"
+      :class="ROW_STRIPES[state.state]"
       :title="state.label"
       aria-hidden="true"
       data-testid="card-state"

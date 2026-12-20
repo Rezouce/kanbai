@@ -21,7 +21,7 @@ export type CloseResult = InferResponseType<
 export type RepoCloseProgress = CloseResult['repos'][number];
 
 /** Tolerance of the server when it compares story points (`SP_TOLERANCE` of `@kanbai/core`). */
-export const SP_TOLERANCE = 1e-9;
+const SP_TOLERANCE = 1e-9;
 
 /** Class of the number cells of the closing table, in its header and in each task row. */
 export const NUMBER_CELL = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';

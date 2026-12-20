@@ -20,6 +20,7 @@ import {
   DEFAULT_READ_CONCURRENCY,
   describeRepo,
   errorMessage,
+  forgeErrorContext,
   refusal,
   repoKey,
   sameRepo,
@@ -29,6 +30,7 @@ import {
 } from './common.js';
 import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
 import { createSprintConsistency, type SprintConsistency } from './sprint-consistency.js';
+import { findSprintMilestone } from './sprint-history.js';
 import {
   createSprintStart,
   type CapacitySource,
@@ -200,12 +202,7 @@ export class SprintAddAfterCreateError extends ForgeError {
         `${name} was created and added to ${sprintTitle}, but reading it back failed (${reason}). ` +
         'The task is in the sprint, Not planned.',
     };
-    super(
-      messages[step],
-      cause instanceof ForgeError
-        ? { forge: cause.forge, host: cause.host, status: cause.status, cause }
-        : { forge: task.repo.forge, host: task.repo.host, status: null, cause },
-    );
+    super(messages[step], forgeErrorContext(cause, task.repo));
     this.task = task;
     this.sprint = sprint;
     this.step = step;
@@ -880,9 +877,7 @@ function closedMilestoneRefusal(
   action: string,
 ): Refusal<'sprint-milestone-closed', { readonly repo: RepoRef; readonly sprint: number }> | null {
   const title = sprintMilestoneTitle(sprint, sprints.team);
-  const milestone = sprints.milestones
-    .get(repoKey(repo))
-    ?.find((candidate) => candidate.title === title);
+  const milestone = findSprintMilestone(sprints.milestones, repo, sprint, sprints.team);
   if (milestone?.state !== 'closed') return null;
   return refusal(
     'sprint-milestone-closed',

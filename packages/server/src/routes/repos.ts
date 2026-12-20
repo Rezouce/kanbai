@@ -10,7 +10,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
 import { errorBody } from '../errors.js';
 import { validate } from '../validation.js';
-import { followedRepo, repoHostPath } from './shared.js';
+import { booleanFlag, followedRepo, repoHostPath } from './shared.js';
 
 const followBody = z.strictObject({
   /** What the user pasted: `https://github.com/acme/api`, `git@host:group/web.git`, … */
@@ -26,14 +26,14 @@ const MULTIPART_OVERHEAD = 64 * 1024;
 /** A blank name or null removes it. */
 const renameBody = z.strictObject({ name: z.string().nullable() });
 /** `?cached=true` reuses cached valid rules instead of re-reading every repo from the forge. */
-const listReposQuery = z.strictObject({ cached: z.enum(['true', 'false']).optional() });
+const listReposQuery = z.strictObject({ cached: booleanFlag.optional() });
 
 /** `/api/repos`: the followed repositories. */
 export function repoRoutes(services: Services) {
   return (
     new Hono()
       .get('/', validate('query', listReposQuery), async (c) => {
-        const cached = c.req.valid('query').cached === 'true';
+        const cached = c.req.valid('query').cached === true;
         const repos = cached
           ? await services.repositories.listCached()
           : await services.repositories.list();

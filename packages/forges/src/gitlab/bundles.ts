@@ -12,11 +12,15 @@ import {
   type TaskDetailBundle,
 } from '@kanbai/core';
 import { z } from 'zod';
-import { graphqlPages, runAliasedBatch, type BatchShape } from '../graphql-batch.js';
+import {
+  gqlIssueComplete,
+  graphqlPages,
+  runAliasedBatch,
+  type BatchShape,
+} from '../graphql-batch.js';
 import { compactQuery, gitlabComplexity } from '../graphql-cost.js';
 import {
   gqlComments,
-  gqlIssueComplete,
   gqlMilestoneOf,
   gqlRules,
   labelOf,

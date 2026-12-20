@@ -20,7 +20,6 @@ import {
   type linkedPullRequestSchema,
   type userSchema,
   type GitHubGqlComment,
-  type GitHubGqlIssue,
   type GitHubGqlMilestone,
   type GitHubGqlRepo,
   type GitHubGqlTimelineNode,
@@ -151,11 +150,6 @@ export function gqlRules(repo: GitHubGqlRepo): RepoRulesRead {
     },
     file: repo.rulesFile?.text ?? null,
   };
-}
-
-/** Whether the bundle has every label and assignee of an issue. */
-export function issueComplete(issue: GitHubGqlIssue): boolean {
-  return !issue.labels.pageInfo.hasNextPage && !issue.assignees.pageInfo.hasNextPage;
 }
 
 /** Label events, state events and linked pull requests from a complete issue timeline. */

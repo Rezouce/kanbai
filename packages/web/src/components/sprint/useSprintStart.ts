@@ -6,7 +6,7 @@ import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useKeptState } from '../../composables/useKeptState.js';
 import type { BacklogItem } from '../backlog/backlog.js';
-import type { SprintRepoWarning } from '../sprints/sprints.js';
+import { shortRef, type SprintRepoWarning } from '../sprints/sprints.js';
 import {
   sameTask,
   selectionBlockers,
@@ -175,7 +175,7 @@ export function useSprintStart(
       (total, entry) => total + (parseStoryPoints(entry.planned) ?? 0),
       0,
     );
-    return Math.round(sum * 1e6) / 1e6;
+    return Number(sum.toFixed(6));
   });
 
   const canStart = computed(
@@ -476,7 +476,7 @@ export function useSprintStart(
     if (warning.code !== 'tasks-without-story-points') return [];
     return warning.tasks.map((task) => {
       const found = selection.value.find((entry) => sameTask(task, entry.item));
-      return found === undefined ? `${task.repo.path}#${String(task.number)}` : found.item.ref;
+      return found === undefined ? shortRef(task) : found.item.ref;
     });
   }
 

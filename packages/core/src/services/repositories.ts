@@ -15,6 +15,7 @@ import {
   errorMessage,
   groupByHost,
   ignoreRejection,
+  normalizeRepoPath,
   refusal,
   repoKey,
   sameRepo,
@@ -534,6 +535,4 @@ function normalizeHost(host: string): string {
   return host.trim().toLowerCase();
 }
 
-function normalizePath(path: string): string {
-  return path.trim().replace(/^\/+|\/+$/g, '');
-}
+const normalizePath = normalizeRepoPath;

@@ -4,8 +4,6 @@
  * `docs/forge-conventions.md`, "Capacity, expected status, meeting report".
  */
 import {
-  inSprint,
-  parseMilestoneDescription,
   parseTaskEventComment,
   type MilestoneSummaryRow,
   type SprintClosingValues,
@@ -21,6 +19,7 @@ import { describeRepo, errorMessage, sameRepo, type RepoWarning } from './common
 import {
   closingValuesOf,
   findSprintMilestone,
+  readMilestoneSummary,
   sprintRecordsOf,
   startValuesOf,
   type TaskSprintRecords,
@@ -152,8 +151,6 @@ export type ReportWarning =
       readonly message: string;
     };
 
-export type ReportWarningCode = ReportWarning['code'];
-
 export interface CapacityHistory {
   /** The last closed sprints, at most `CAPACITY_HISTORY_LENGTH`, most recent first. */
   readonly sprints: readonly CapacitySprint[];
@@ -252,7 +249,7 @@ export interface SprintsWithTotalsResult {
 }
 
 /** Totals of meeting report rows, the float noise rounded away. */
-export function sprintTotals(
+function sprintTotals(
   rows: readonly Pick<MeetingReportRow, 'planned' | 'plannedSp' | 'doneSp'>[],
 ): SprintTotals {
   let plannedSp = 0;
@@ -335,23 +332,11 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
     const title = sprintMilestoneTitle(sprint, team);
     const warnings: ReportWarning[] = [];
     const closed = milestone?.state === 'closed';
-    const summary =
-      milestone === undefined
-        ? undefined
-        : parseMilestoneDescription(milestone.description).summary;
-    let rows: readonly MilestoneSummaryRow[] = [];
-    if (summary?.kind === 'summary' && inSprint(summary, sprint, team)) {
-      rows = summary.rows;
-    } else if (closed) {
-      const corrupted = summary?.kind === 'corrupted' && inSprint(summary, sprint, team);
-      warnings.push({
-        code: corrupted ? 'corrupted-summary' : 'missing-summary',
-        sprint,
-        repo,
-        message: corrupted
-          ? `The summary in the ${title} milestone of ${describeRepo(repo)} was edited and cannot be read.`
-          : `The ${title} milestone of ${describeRepo(repo)} is closed but has no KanbAI summary.`,
-      });
+    const summaryState = readMilestoneSummary(milestone, repo, sprint, team);
+    const rows: readonly MilestoneSummaryRow[] =
+      summaryState.kind === 'summary' ? summaryState.rows : [];
+    if (summaryState.kind !== 'summary' && closed) {
+      warnings.push({ ...summaryState.warning, sprint, repo });
     }
 
     const attached = await client.listIssuesByMilestone(repo.path, title);

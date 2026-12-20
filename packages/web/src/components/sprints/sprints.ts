@@ -140,12 +140,7 @@ export interface ReportFilters {
 
 export type ReportFilterKey = keyof ReportFilters;
 
-export const REPORT_FILTER_KEYS: readonly ReportFilterKey[] = [
-  'repo',
-  'type',
-  'assignee',
-  'status',
-];
+const REPORT_FILTER_KEYS: readonly ReportFilterKey[] = ['repo', 'type', 'assignee', 'status'];
 
 export const REPORT_STATUSES: readonly TaskStatus[] = ['todo', 'in-progress', 'done', 'abandoned'];
 

@@ -95,6 +95,16 @@ const totals = computed(() => doneTotals(tasks.value, draftOf));
 const reposApi = useApi();
 const repos = ref<readonly FollowedRepository[]>([]);
 const typesOfRepos = computed(() => typesByRepo(repos.value));
+/** Followed repositories of the sprint's tasks whose rules cannot be read, as the screen names them. */
+const unreadableRules = computed(() =>
+  repos.value
+    .filter(
+      (item) =>
+        item.rules.status !== 'ok' &&
+        tasks.value.some((task) => repoHostPath(task.ref.repo) === repoHostPath(item.repo)),
+    )
+    .map((item) => item.name ?? repoHostPath(item.repo)),
+);
 async function loadRepos(): Promise<void> {
   const body = await reposApi.call((api) => api.api.repos.$get({ query: { cached: 'true' } }));
   if (body !== undefined) repos.value = body.repos;
@@ -159,6 +169,17 @@ const consequences = computed(() => {
         >Read again</AppButton
       >
     </ErrorBanner>
+    <p
+      v-if="unreadableRules.length > 0 && preparation"
+      class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+      data-testid="closing-rules-warning"
+    >
+      The rules of {{ unreadableRules.join(', ') }} cannot be read: the types of
+      {{ unreadableRules.length === 1 ? 'its' : 'their' }} tasks cannot be changed. Fix them from
+      <RouterLink to="/repositories" class="font-semibold text-warning-text"
+        >Repositories</RouterLink
+      >.
+    </p>
 
     <EmptyState
       v-if="noActiveSprint && closed === null"

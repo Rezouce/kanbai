@@ -8,7 +8,8 @@ import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import { inActiveSprint as inActive } from './sprint-actions.js';
-import { taskPath, typeChoices, type TaskBody } from '../task/task.js';
+import { taskPath, type TaskBody } from '../task/task.js';
+import TypePillSelect from '../task/TypePillSelect.vue';
 import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import { PRIORITIES, priorityOf, rowState, type BacklogItem, type Priority } from './backlog.js';
@@ -86,8 +87,6 @@ async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>
 
 // The fields of the row write one after the other, so that the forge ends with the last values.
 const { priority, type, storyPoints: points } = useTaskFieldWrites(() => props.item, write);
-
-const typeOptions = computed(() => typeChoices(props.types, type.value.value));
 
 const pointsText = ref('');
 watch(
@@ -255,23 +254,13 @@ function onRowClick(event: MouseEvent): void {
       class="ml-auto flex flex-wrap items-center justify-end gap-3 max-sm:ml-0 max-sm:w-full max-sm:justify-start"
     >
       <span class="flex items-center gap-1 sm:min-w-44 sm:justify-end">
-        <span class="group relative inline-flex items-center">
-          <select
-            :value="type.value.value ?? ''"
-            :aria-label="`Type of ${item.ref}`"
-            :disabled="typeOptions.length === 0"
-            :title="typeOptions.length === 0 ? 'The rules of this repository cannot be read.' : ''"
-            :class="[PILL_SELECT, PILL_TONES[type.value.value === null ? 'neutral' : 'violet']]"
-            data-testid="row-type"
-            @change="type.set(onSelect($event))"
-          >
-            <option v-if="type.value.value === null" value="" disabled>No type</option>
-            <option v-for="choice in typeOptions" :key="choice.value" :value="choice.value">
-              {{ choice.label }}
-            </option>
-          </select>
-          <AppIcon name="chevron" :size="10" :class="PILL_CHEVRON" />
-        </span>
+        <TypePillSelect
+          :value="type.value.value"
+          :types="types"
+          :aria-label="`Type of ${item.ref}`"
+          data-testid="row-type"
+          @change="type.set"
+        />
         <SaveStatus :state="type.state.value" class="w-3" data-testid="row-type-status" />
       </span>
 

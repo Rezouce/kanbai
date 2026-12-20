@@ -550,15 +550,13 @@ describe('kanbai list', () => {
     }
   });
 
-  it('exits 2 when --needs-attention is given with a Ready or Blocked filter', async () => {
-    for (const flag of ['--ready', '--no-ready', '--blocked', '--no-blocked']) {
-      const error = await runJsonError(['backlog', '--needs-attention', flag], 2);
-      expect(error.code).toBe('usage');
-      expect(error.message).toContain("option '--needs-attention' cannot be used with option");
-    }
+  it('has no --needs-attention option: the backlog button is --no-ready --no-blocked', async () => {
+    const error = await runJsonError(['backlog', '--needs-attention'], 2);
+    expect(error.code).toBe('usage');
+    expect(error.message).toContain("unknown option '--needs-attention'");
   });
 
-  it('filters on the assignee, the type and the Needs attention button, like the web UI', async () => {
+  it('filters on the assignee and the type, like the web UI', async () => {
     // The current user is carol, so that @me cannot match the login "me" by chance.
     const forge = createFakeForge({
       ...seed,
@@ -587,11 +585,6 @@ describe('kanbai list', () => {
     expect(await numbers(['--type', 'bugfix', '--untyped', '--priority', 'high'])).toEqual([
       AVAILABLE,
     ]);
-    // The Needs attention button: Not ready and Not blocked.
-    const notReadyNotBlocked = await numbers(['--no-ready', '--no-blocked']);
-    expect(notReadyNotBlocked).toContain(6);
-    expect(notReadyNotBlocked).not.toContain(BLOCKED);
-    expect(await numbers(['--needs-attention'])).toEqual(notReadyNotBlocked);
 
     // @me is the current user of the host, as with gh and glab.
     await runJson<TaskOutput>(['assign', 'acme/api#4', '--me'], runtime);

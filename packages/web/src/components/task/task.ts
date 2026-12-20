@@ -42,6 +42,12 @@ export function taskParam(task: Pick<TaskDetail, 'repo' | 'number'>): TaskParam 
   return { host: task.repo.host, path: task.repo.path, number: String(task.number) };
 }
 
+/** `PUT …/type` of a task: an empty type removes it. */
+export function typeWrite(task: Pick<TaskDetail, 'repo' | 'number'>, type: string | null) {
+  return (api: ApiClient) =>
+    taskEndpoint(api).type.$put({ param: taskParam(task), json: { type: type ?? '' } });
+}
+
 /** A choice of a type select: a type key, marked when `.kanbai.yaml` does not list it. */
 export interface TypeChoice {
   readonly value: string;
@@ -50,11 +56,13 @@ export interface TypeChoice {
 
 /**
  * The choices of a type select: the repository's types, plus the task's own when `.kanbai.yaml`
- * does not list it (`bugfix (unknown)`), so that the select still shows it.
+ * does not list it (`bugfix (unknown)`), so that the select still shows it. Without types (rules
+ * not known), the task's own type is not marked: nothing says it is unknown.
  */
 export function typeChoices(types: readonly string[], current: string | null): TypeChoice[] {
   const keys = current === null || types.includes(current) ? types : [...types, current];
-  return keys.map((key) => ({ value: key, label: types.includes(key) ? key : `${key} (unknown)` }));
+  const unknown = (key: string) => types.length > 0 && !types.includes(key);
+  return keys.map((key) => ({ value: key, label: unknown(key) ? `${key} (unknown)` : key }));
 }
 
 /** The endpoints of one task in the typed client. */

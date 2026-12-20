@@ -312,6 +312,15 @@ describe('BacklogView', () => {
     expect(button().attributes('aria-pressed')).toBe('false');
   });
 
+  it('shows Needs attention off when Ready and Not ready are both ticked', async () => {
+    const { wrapper } = await mountView('/backlog?ready=false&blocked=false');
+    const button = () => wrapper.get('[data-testid="filter-needs-attention"]');
+
+    await wrapper.get('[data-testid="filter-option-ready"][data-value="true"]').setValue(true);
+    await flushPromises();
+    expect(button().attributes('aria-pressed')).toBe('false');
+  });
+
   it('drops the anomalies filter of an old URL', async () => {
     const { wrapper, backlogUrls } = await mountView('/backlog?anomalies=true&priority=high');
     expect(params(backlogUrls[0])).toEqual(['priority=high']);

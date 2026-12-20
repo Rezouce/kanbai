@@ -52,12 +52,6 @@ export function registerTaskReadCommands(program: Command, context: CommandConte
     .option('--no-blocked', 'only tasks not blocked')
     .addOption(
       new Option(
-        '--needs-attention',
-        'tasks not Ready for work and not blocked, like the Needs attention button (--no-ready --no-blocked)',
-      ).conflicts(['ready', 'blocked']),
-    )
-    .addOption(
-      new Option(
         '--sort <order>',
         'priority (backlog order), newest or oldest (creation date), recently-updated or least-recently-updated',
       )

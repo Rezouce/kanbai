@@ -1679,8 +1679,11 @@ describe('SprintCloseView', () => {
         typeSelect(view, 'group/web#7')
           .findAll('option')
           .map((option) => option.text()),
-      ).toEqual(['chore (unknown)']);
+      ).toEqual(['chore']);
       expect(typeSelect(view, 'group/web#7').element.disabled).toBe(true);
+      expect(view.get('[data-testid="closing-rules-warning"]').text()).toBe(
+        'The rules of gitlab.example.com/group/web cannot be read: the types of its tasks cannot be changed. Fix them from Repositories.',
+      );
     });
 
     it('marks a type the rules do not list', async () => {

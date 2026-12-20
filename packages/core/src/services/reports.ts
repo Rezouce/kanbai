@@ -19,13 +19,13 @@ import { describeRepo, errorMessage, sameRepo, type RepoWarning } from './common
 import {
   closingValuesOf,
   findSprintMilestone,
-  readMilestoneSummary,
   sprintRecordsOf,
   startValuesOf,
   type TaskSprintRecords,
 } from './sprint-history.js';
 import {
   findSprint,
+  readMilestoneSummary,
   sprintMilestoneTitle,
   type ClosingSprintsRead,
   type SprintContext,

@@ -11,9 +11,10 @@ import { SP_TOLERANCE } from '../domain/story-points.js';
 import type { IssueSnapshot, RepoRef, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import { describeRepo, errorMessage, type RepoWarning } from './common.js';
-import { findSprintMilestone, readMilestoneSummary, sprintRecordsOf } from './sprint-history.js';
+import { findSprintMilestone, sprintRecordsOf } from './sprint-history.js';
 import {
   findSprint,
+  readMilestoneSummary,
   type ClosingSprintsRead,
   type Sprint,
   type SprintContext,
@@ -137,7 +138,7 @@ export function createSprintConsistency(context: SprintConsistencyContext): Spri
     const title = sprint.name;
     const milestone = findSprintMilestone(read.milestones, repo, number, team);
     const summaryState = readMilestoneSummary(milestone, repo, number, team);
-    if (summaryState.kind === 'none') return [];
+    if (summaryState.kind === 'not-expected') return [];
     if (summaryState.kind === 'missing') return [{ ...summaryState.warning, repo }];
     const mismatches: SprintMismatch[] = [];
     if (summaryState.kind === 'corrupted') {

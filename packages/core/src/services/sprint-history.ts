@@ -6,12 +6,10 @@
  */
 import {
   inSprint,
-  parseMilestoneDescription,
   parseSprintComment,
   isClosingComment,
   sprintName,
   type CorruptedSprintRecord,
-  type MilestoneSummaryRow,
   type SprintAddedRecord,
   type SprintClosingRecord,
   type SprintClosingValues,
@@ -22,7 +20,7 @@ import {
 import type { SprintTaskStatus } from '../domain/status.js';
 import type { RepoRef, StoryPoints } from '../domain/types.js';
 import type { ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { describeRepo, repoKey } from './common.js';
+import { repoKey } from './common.js';
 import { sprintMilestoneTitle } from './sprint-model.js';
 
 /** What the sprint comments of a task say about one sprint. */
@@ -240,53 +238,4 @@ export function findSprintMilestone(
 ): ForgeMilestone | undefined {
   const title = sprintMilestoneTitle(sprint, team);
   return milestones.get(repoKey(repo))?.find((milestone) => milestone.title === title);
-}
-
-/** Result of reading the KanbAI summary embedded in a sprint milestone's description. */
-export type MilestoneSummaryState =
-  | { readonly kind: 'none' }
-  | { readonly kind: 'summary'; readonly rows: readonly MilestoneSummaryRow[] }
-  | {
-      readonly kind: 'corrupted';
-      readonly warning: { readonly code: 'corrupted-summary'; readonly message: string };
-    }
-  | {
-      readonly kind: 'missing';
-      readonly warning: { readonly code: 'missing-summary'; readonly message: string };
-    };
-
-/**
- * Parses the milestone summary for sprint `sprint` of `team` in `repo`, matching the sprint
- * identity and formatting the standard `missing-summary` / `corrupted-summary` messages.
- * Returns `none` when no milestone exists or it is still open with no summary for this sprint.
- */
-export function readMilestoneSummary(
-  milestone: ForgeMilestone | undefined,
-  repo: RepoRef,
-  sprint: number,
-  team: string | null,
-): MilestoneSummaryState {
-  if (milestone === undefined) return { kind: 'none' };
-  const title = sprintMilestoneTitle(sprint, team);
-  const summary = parseMilestoneDescription(milestone.description).summary;
-  if (summary?.kind === 'summary' && inSprint(summary, sprint, team)) {
-    return { kind: 'summary', rows: summary.rows };
-  }
-  if (summary?.kind === 'corrupted' && inSprint(summary, sprint, team)) {
-    return {
-      kind: 'corrupted',
-      warning: {
-        code: 'corrupted-summary',
-        message: `The summary in the ${title} milestone of ${describeRepo(repo)} was edited and cannot be read.`,
-      },
-    };
-  }
-  if (milestone.state !== 'closed') return { kind: 'none' };
-  return {
-    kind: 'missing',
-    warning: {
-      code: 'missing-summary',
-      message: `The ${title} milestone of ${describeRepo(repo)} is closed but has no KanbAI summary.`,
-    },
-  };
 }

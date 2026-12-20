@@ -1050,4 +1050,15 @@ describe('GitHub issue checks', () => {
     const added = requests.slice(before).map((r) => new URL(r.url).pathname);
     expect(added).toEqual([`${R}/issues/1/comments`]);
   });
+  it('matches known issues regardless of repository path case', async () => {
+    const { client, requests } = githubForgeWith([
+      get('/repos/Acme/API/issues/1', 200, worldIssue(1)),
+      get('/repos/Acme/API/issues/1/comments?per_page=100', 200, []),
+    ]);
+    await client.getIssue(REPO, 1);
+    const before = requests.length;
+    await client.listComments('Acme/API', 1);
+    const added = requests.slice(before).map((r) => new URL(r.url).pathname);
+    expect(added).toEqual(['/repos/Acme/API/issues/1/comments']);
+  });
 });

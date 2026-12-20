@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue';
 import { createWriteQueue } from '../../composables/useOptimisticField.js';
 import AppPill from '../ui/AppPill.vue';
 import { STATUS_LABELS, STATUS_TONES, formatSp, type TaskStatus } from '../task/task.js';
@@ -36,11 +37,17 @@ const props = defineProps<{
 const emit = defineEmits<{
   statusChanged: [change: { status: TaskStatus; assignee: string | null }];
   typeChanged: [type: string | null];
-  /** A write of the status or the type is on its way, or over. */
-  saving: [field: 'status' | 'type', saving: boolean];
+  /** A write of the status or the type is on its way, or none is any more. */
+  saving: [saving: boolean];
 }>();
 /** The status and the type write one after the other, so that the forge ends with both. */
 const writes = createWriteQueue();
+const savingStatus = ref(false);
+const savingType = ref(false);
+watch(
+  computed(() => savingStatus.value || savingType.value),
+  (saving) => emit('saving', saving),
+);
 const done = defineModel<string>('done', { required: true });
 const remaining = defineModel<string>('remaining', { required: true });
 const comment = defineModel<string>('comment', { required: true });
@@ -82,7 +89,7 @@ const inputClass =
           :disabled="writesDisabled"
           :queue="writes"
           @changed="(type) => emit('typeChanged', type)"
-          @saving="(saving) => emit('saving', 'type', saving)"
+          @saving="(saving) => (savingType = saving)"
         />
       </td>
       <td class="px-3 py-2">
@@ -98,7 +105,7 @@ const inputClass =
           :disabled="writesDisabled"
           :queue="writes"
           @changed="(change) => emit('statusChanged', change)"
-          @saving="(saving) => emit('saving', 'status', saving)"
+          @saving="(saving) => (savingStatus = saving)"
         />
       </td>
       <td class="px-3 py-2 whitespace-nowrap" data-testid="closing-planned">

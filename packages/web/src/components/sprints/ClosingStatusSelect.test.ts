@@ -246,6 +246,7 @@ describe('ClosingStatusSelect', () => {
       expect(dialog()?.textContent).toContain('Not done.');
       expect(dialog()?.textContent).toContain('acme/api#13 is closed.');
       expect(inDialog<HTMLInputElement>('closing-abandon-reason')?.value).toBe('Out of scope');
+      expect(inDialog<HTMLInputElement>('closing-abandon-reason')?.readOnly).toBe(false);
       // Shown in the dialog only, not under the select too.
       expect(wrapper.find('[data-testid="closing-status-error"]').exists()).toBe(false);
       expect(select(wrapper).element.value).toBe('in-progress');
@@ -278,6 +279,8 @@ describe('ClosingStatusSelect', () => {
       await typeReason('Out of scope');
       enter();
       await flushPromises();
+      // The reason sent is the one confirmed: it cannot change while the abandon waits.
+      expect(inDialog<HTMLInputElement>('closing-abandon-reason')?.readOnly).toBe(true);
       expect(inDialog<HTMLButtonElement>('closing-abandon-cancel')?.disabled).toBe(true);
       expect(inDialog<HTMLButtonElement>('closing-abandon-confirm')?.disabled).toBe(true);
 

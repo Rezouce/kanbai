@@ -112,21 +112,25 @@ export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number 
 /**
  * Done SP of the sprint as the capacity counts it, from what is typed: the planned tasks, and the
  * Not planned ones apart. A task whose closing comment is posted counts with the Done SP it wrote;
- * an empty field, or one that is not a number, counts for nothing until it is filled.
+ * an empty field, one that is not a number or a negative one (refused at the closing) counts for
+ * nothing until it is corrected.
  */
 export function doneTotals(
   tasks: readonly ClosingTask[],
   draftOf: (task: ClosingTask) => EntryDraft,
-): { planned: number; notPlanned: number } {
-  let planned = 0;
-  let notPlanned = 0;
+): { plannedDoneSp: number; notPlannedDoneSp: number } {
+  let plannedDoneSp = 0;
+  let notPlannedDoneSp = 0;
   for (const task of tasks) {
     const done = task.closing === null ? entrySp(task, draftOf(task), 'done') : task.closing.doneSp;
-    if (done === null || done === undefined) continue;
-    if (task.planned) planned += canonical(done);
-    else notPlanned += canonical(done);
+    if (done === null || done === undefined || done < 0) continue;
+    if (task.planned) plannedDoneSp += canonical(done);
+    else notPlannedDoneSp += canonical(done);
   }
-  return { planned: canonical(planned), notPlanned: canonical(notPlanned) };
+  return {
+    plannedDoneSp: canonical(plannedDoneSp),
+    notPlannedDoneSp: canonical(notPlannedDoneSp),
+  };
 }
 
 /**

@@ -147,8 +147,10 @@ values (the "No type" choice of the UI), `--unassigned` adds the unassigned task
 host of the repositories in scope, as with `gh --assignee @me`, matched on the repositories of
 that host only; a host where your user cannot be
 read is left out, and the command fails only when no host answers). `--priority`: `critical`, `high`, `normal`, `low`.
-`--status`: `todo`, `in-progress` (the backlog holds open tasks only). `--needs-attention` keeps
-the tasks with an anomaly. `--sort`, the sort choices of the backlog screen: `priority` (backlog
+`--status`: `todo`, `in-progress` (the backlog holds open tasks only). `--needs-attention` is the
+Needs attention button of the backlog screen: the tasks not Ready for work and not blocked, as
+`--no-ready --no-blocked` (it cannot be combined with `--ready`, `--no-ready`, `--blocked` or
+`--no-blocked`). `--sort`, the sort choices of the backlog screen: `priority` (backlog
 order, the default), `newest` or `oldest` (creation date), `recently-updated` or
 `least-recently-updated` (date of the last change on the forge); ties of a date sort stay in
 backlog order. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.

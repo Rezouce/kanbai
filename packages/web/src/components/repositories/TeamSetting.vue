@@ -45,9 +45,10 @@ watch(
 );
 const selectId = useId();
 
-/** A followed repository as the screen names it: its display name, else `host/path`. */
-function labelOf(item: FollowedRepository): string {
-  return item.name ?? repoHostPath(item.repo);
+/** A repository as the screen names it: the display name of its followed entry, else `host/path`. */
+function repoLabel(repo: RepoRef): string {
+  const followed = props.repos.find((item) => repoKey(item.repo) === repoKey(repo));
+  return followed?.name ?? repoHostPath(repo);
 }
 
 /** Teams declared by the followed repositories, with the repositories that declare each. */
@@ -56,7 +57,7 @@ const declared = computed(() => {
   for (const item of props.repos) {
     if (item.rules.status !== 'ok') continue;
     for (const key of item.rules.rules.teams ?? []) {
-      byTeam.set(key, [...(byTeam.get(key) ?? []), labelOf(item)]);
+      byTeam.set(key, [...(byTeam.get(key) ?? []), repoLabel(item.repo)]);
     }
   }
   return byTeam;
@@ -66,15 +67,8 @@ const shared = computed(() =>
 );
 /** Teams found in the sprints of repositories without `teams`, with those repositories. */
 const fromSprints = computed(
-  () =>
-    new Map(
-      sprintTeams.value.map(({ team: key, repos }) => [key, repos.map((repo) => nameOf(repo))]),
-    ),
+  () => new Map(sprintTeams.value.map(({ team: key, repos }) => [key, repos.map(repoLabel)])),
 );
-function nameOf(repo: RepoRef): string {
-  const followed = props.repos.find((item) => repoKey(item.repo) === repoKey(repo));
-  return followed === undefined ? repoHostPath(repo) : labelOf(followed);
-}
 const choices = computed(() => {
   const keys = [...new Set([...declared.value.keys(), ...fromSprints.value.keys()])].sort();
   const current = team.value;
@@ -111,7 +105,7 @@ const missingIn = computed(() =>
           (item) =>
             item.rules.status === 'ok' && !(item.rules.rules.teams ?? []).includes(selected.value),
         )
-        .map(labelOf),
+        .map((item) => repoLabel(item.repo)),
 );
 
 async function save(): Promise<void> {
@@ -171,13 +165,14 @@ async function save(): Promise<void> {
     >
       Found in the sprints of repositories that declare no teams: {{ sprintTeamsText }}.
     </p>
-    <ul
-      v-if="sprintProblems.length > 0"
-      class="m-0 list-none p-0 text-xs text-warning-text"
-      data-testid="team-sprint-warnings"
-    >
-      <li v-for="(problem, index) in sprintProblems" :key="index">{{ problem }}</li>
-    </ul>
+    <div v-if="sprintProblems.length > 0" class="text-xs text-warning-text">
+      <p class="m-0" data-testid="team-sprint-warnings-hint">
+        A team of these sprints may be missing from the list. Refresh to read them again.
+      </p>
+      <ul class="m-0 list-none p-0" data-testid="team-sprint-warnings">
+        <li v-for="(problem, index) in sprintProblems" :key="index">{{ problem }}</li>
+      </ul>
+    </div>
     <p
       v-if="missingIn.length > 0"
       class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"

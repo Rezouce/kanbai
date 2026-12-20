@@ -277,6 +277,9 @@ describe('RepositoriesView', () => {
     expect(wrapper.get('[data-testid="team-sprint-warnings"]').text()).toBe(
       'The milestones of github.com/acme/api could not be read: timeout',
     );
+    expect(wrapper.get('[data-testid="team-sprint-warnings-hint"]').text()).toBe(
+      'A team of these sprints may be missing from the list. Refresh to read them again.',
+    );
   });
 
   it('says when the teams of the sprints cannot be read', async () => {

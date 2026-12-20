@@ -95,7 +95,11 @@ export async function taskFilters(
   if (assignees.length > 0) filters.assignee = assignees;
   if (options.ready !== undefined) filters.ready = [options.ready];
   if (options.blocked !== undefined) filters.blocked = [options.blocked];
-  if (options.needsAttention === true) filters.anomaliesOnly = true;
+  // The Needs attention button of the backlog screen: Not ready and Not blocked.
+  if (options.needsAttention === true) {
+    filters.ready = [false];
+    filters.blocked = [false];
+  }
   return filters;
 }
 

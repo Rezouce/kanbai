@@ -1910,11 +1910,14 @@ describe('SprintCloseView', () => {
       await type(view, 'group/web#7', 'done', '2');
       expect(totals(view)).toEqual({ done: '4.5', notPlanned: '2' });
       expect(view.get('[data-testid="closing-totals"]').text()).toBe(
-        'Done: 4.5 SP planned · 2 SP not planned',
+        'Done SP: 4.5 planned · 2 not planned',
       );
 
       // A field that is not a number counts for nothing until it is corrected.
       await type(view, 'acme/api#13', 'done', 'abc');
+      expect(totals(view)).toEqual({ done: '3', notPlanned: '2' });
+      // Nor does a negative one, which the closing refuses.
+      await type(view, 'acme/api#13', 'done', '-2');
       expect(totals(view)).toEqual({ done: '3', notPlanned: '2' });
     });
 

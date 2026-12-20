@@ -333,7 +333,7 @@ a warning (`readiness-sync-failed`, `status-migration-failed`), never an error.
 | `ready`     | `true`, `false`                                                                                                                                                            |
 | `blocked`   | `true`, `false`                                                                                                                                                            |
 | `sprint`    | sprint number: tasks of the `Sprint <N>` milestone                                                                                                                         |
-| `anomalies` | `true`: only tasks that need attention. The last value wins.                                                                                                               |
+| `anomalies` | `true`: only tasks with an anomaly. The last value wins.                                                                                                                   |
 | `sort`      | `priority` (backlog order, the default), `newest`, `oldest` (creation date), `recently-updated`, `least-recently-updated` (date of the last change); ties in backlog order |
 
 Each `repo` value must name a followed repository, as the CLI `--repo` does (`resolveRepoFilter`

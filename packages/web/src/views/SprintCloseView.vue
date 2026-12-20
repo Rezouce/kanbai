@@ -297,7 +297,7 @@ const consequences = computed(() => {
             @update:hours="(text) => setHoursDraft(task, text)"
             @status-changed="(change) => onStatusChanged(task, change)"
             @type-changed="(type) => onTypeChanged(task, type)"
-            @saving="(field, saving) => onSaving(task, field, saving)"
+            @saving="(saving) => onSaving(task, saving)"
           />
         </table>
       </div>
@@ -342,15 +342,15 @@ const consequences = computed(() => {
           >Checking…</span
         >
         <span class="text-[13px] text-text-secondary tabular-nums" data-testid="closing-totals">
-          Done:
+          Done SP:
           <strong class="text-text" data-testid="closing-total-done">{{
-            formatSp(totals.planned)
+            formatSp(totals.plannedDoneSp)
           }}</strong>
-          SP planned ·
+          planned ·
           <strong class="text-text" data-testid="closing-total-not-planned">{{
-            formatSp(totals.notPlanned)
+            formatSp(totals.notPlannedDoneSp)
           }}</strong>
-          SP not planned
+          not planned
         </span>
         <ConfirmDialog
           trigger-label="Close sprint"

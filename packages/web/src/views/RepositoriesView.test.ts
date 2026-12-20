@@ -276,12 +276,13 @@ describe('RepositoriesView', () => {
           ],
         }),
     });
-    expect(wrapper.get('[data-testid="team-sprint-warnings"]').text()).toBe(
-      'The milestones of github.com/acme/api could not be read: timeout',
-    );
-    expect(wrapper.get('[data-testid="team-sprint-warnings-hint"]').text()).toBe(
+    const warnings = wrapper.get('[data-testid="team-sprint-warnings"]');
+    expect(warnings.get('p').text()).toBe(
       'A team of these sprints may be missing from the list. Refresh to read them again.',
     );
+    expect(
+      warnings.findAll('[data-testid="team-sprint-warning"]').map((item) => item.text()),
+    ).toEqual(['The milestones of github.com/acme/api could not be read: timeout']);
   });
 
   it('says when the teams of the sprints cannot be read', async () => {
@@ -294,11 +295,11 @@ describe('RepositoriesView', () => {
           { status: 502 },
         ),
     });
-    expect(wrapper.get('[data-testid="team-sprint-warnings"]').text()).toBe(
-      'The teams of the sprints cannot be read: GitHub is down.',
+    expect(wrapper.get('[data-testid="team-sprint-error"]').text()).toBe(
+      'The teams of the sprints cannot be read: a team may be missing from the list. GitHub is down.',
     );
-    // The error stays in the section: saving a team is not what failed.
-    expect(wrapper.find('[data-testid="team-setting"] [role="alert"]').exists()).toBe(false);
+    // Saving a team is not what failed.
+    expect(wrapper.text()).not.toContain('Your team cannot be saved.');
   });
 
   it('hides the team setting when no repository declares teams and the user has no team', async () => {

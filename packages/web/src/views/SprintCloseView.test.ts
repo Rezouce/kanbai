@@ -1663,6 +1663,10 @@ describe('SprintCloseView', () => {
     it("shows the type of each task among its repository's types", async () => {
       const { wrapper: view } = await mountView({
         tasks: [DONE, { ...ONGOING, type: null }, { ...ADDED, type: 'chore' }],
+        routes: {
+          'GET /api/repos/names': () =>
+            Response.json({ names: [{ host: WEB.host, path: WEB.path, name: 'Web' }] }),
+        },
       });
 
       expect(typeSelect(view, 'acme/api#12').element.value).toBe('bugfix');
@@ -1682,7 +1686,7 @@ describe('SprintCloseView', () => {
       ).toEqual(['chore']);
       expect(typeSelect(view, 'group/web#7').element.disabled).toBe(true);
       expect(view.get('[data-testid="closing-rules-warning"]').text()).toBe(
-        'The rules of gitlab.example.com/group/web cannot be read: the types of its tasks cannot be changed. Fix them from Repositories.',
+        'The rules of Web cannot be read: the types of its tasks cannot be changed. Fix them from Repositories.',
       );
     });
 

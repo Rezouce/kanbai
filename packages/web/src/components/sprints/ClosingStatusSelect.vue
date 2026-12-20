@@ -31,7 +31,7 @@ const props = defineProps<{
   task: ClosingTask;
   disabled?: boolean;
   /** Shared with the other writes of the task, so that the forge receives them in order. */
-  queue?: WriteQueue;
+  queue: WriteQueue;
 }>();
 const emit = defineEmits<{
   changed: [change: { status: TaskStatus; assignee: string | null }];
@@ -86,7 +86,7 @@ const status = useOptimisticField(
         : await send(write(next));
     emit('changed', { status: body.task.status, assignee: body.task.assignee?.login ?? null });
   },
-  props.queue === undefined ? {} : { queue: props.queue },
+  { queue: props.queue },
 );
 
 watch(

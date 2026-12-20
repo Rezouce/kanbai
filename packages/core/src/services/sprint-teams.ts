@@ -42,14 +42,17 @@ export function createSprintTeams(options: SprintTeamsOptions): SprintTeams {
   const { repositories, readSprints } = options;
 
   type RulesRead =
-    | { readonly repo: RepoRef; readonly withoutTeams: boolean }
+    | { readonly repo: RepoRef; readonly readsSprintTeams: boolean }
     | { readonly repo: RepoRef; readonly warning: RepoWarning };
 
-  /** Whether the repository declares no `teams`; a forge error is a warning. */
+  /**
+   * Whether the milestones of the repository are read for teams: its rules are valid and declare
+   * no `teams`. A forge error is a warning.
+   */
   const readRules = async (repo: RepoRef): Promise<RulesRead> => {
     try {
       const rules = await repositories.getRules(repo);
-      return { repo, withoutTeams: rules.ok && rulesTeams(rules.rules) === null };
+      return { repo, readsSprintTeams: rules.ok && rulesTeams(rules.rules) === null };
     } catch (error) {
       return {
         repo,
@@ -73,7 +76,7 @@ export function createSprintTeams(options: SprintTeamsOptions): SprintTeams {
           warnings.push(rulesRead.warning);
           continue;
         }
-        if (!rulesRead.withoutTeams) continue;
+        if (!rulesRead.readsSprintTeams) continue;
         const { repo } = rulesRead;
         const milestones = read.milestones.get(repoKey(repo));
         if (milestones === undefined) {

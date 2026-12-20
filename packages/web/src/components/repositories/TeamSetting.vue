@@ -5,6 +5,7 @@ import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useRepoNames } from '../../composables/useRepoNames.js';
 import { useTeam } from '../../composables/useTeam.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
+import WarningList from '../ui/WarningList.vue';
 import type { FollowedRepository, SprintTeam } from './repositories.js';
 
 /**
@@ -12,8 +13,8 @@ import type { FollowedRepository, SprintTeam } from './repositories.js';
  * several teams (those whose `.kanbai.yaml` declares `teams`). The choices are the teams the
  * followed repositories declare, and the teams found in the sprints of the repositories that
  * declare none (`Sprint 4 · api`, `GET /api/team/sprint-teams`, read again when the followed
- * repositories change); a change is saved at once. Repositories whose sprints cannot be read,
- * or a failed read, are said under the select. Shown only when there is a team to choose, such a
+ * repositories change); a change is saved at once. Repositories whose sprints cannot be read
+ * (`WarningList`), or a failed read (`ErrorBanner`), are said under the select. Shown only when there is a team to choose, such a
  * warning, or the user already has a team.
  */
 const props = defineProps<{ repos: readonly FollowedRepository[] }>();
@@ -25,7 +26,7 @@ const { repoLabel } = useRepoNames();
 const sprintTeamsApi = useApi();
 const sprintTeams = ref<readonly SprintTeam[]>([]);
 /** Repositories whose sprints could not be read: a team of theirs may be missing. */
-const sprintWarnings = ref<readonly string[]>([]);
+const sprintWarnings = ref<readonly { code: string; message: string }[]>([]);
 /** The latest read wins: the followed repositories may change while one is on its way. */
 const sprintTeamsReads = useLatestRequest();
 watch(
@@ -35,7 +36,7 @@ watch(
     const body = await sprintTeamsApi.call((api) => api.api.team['sprint-teams'].$get());
     if (body === undefined || !isLatest()) return;
     sprintTeams.value = body.teams;
-    sprintWarnings.value = body.warnings.map((warning) => warning.message);
+    sprintWarnings.value = body.warnings;
   },
   { immediate: true },
 );
@@ -64,16 +65,12 @@ const choices = computed(() => {
   const current = team.value;
   return current == null || keys.includes(current) ? keys : [...keys, current].sort();
 });
-const sprintProblems = computed(() =>
-  sprintTeamsApi.error.value === null
-    ? sprintWarnings.value
-    : [`The teams of the sprints cannot be read: ${sprintTeamsApi.error.value.message}`],
-);
 const visible = computed(
   () =>
     declared.value.size > 0 ||
     fromSprints.value.size > 0 ||
-    sprintProblems.value.length > 0 ||
+    sprintWarnings.value.length > 0 ||
+    sprintTeamsApi.error.value !== null ||
     (team.value ?? null) !== null,
 );
 
@@ -155,14 +152,18 @@ async function save(): Promise<void> {
     >
       Found in the sprints of repositories that declare no teams: {{ sprintTeamsText }}.
     </p>
-    <div v-if="sprintProblems.length > 0" class="text-xs text-warning-text">
-      <p class="m-0" data-testid="team-sprint-warnings-hint">
-        A team of these sprints may be missing from the list. Refresh to read them again.
-      </p>
-      <ul class="m-0 list-none p-0" data-testid="team-sprint-warnings">
-        <li v-for="(problem, index) in sprintProblems" :key="index">{{ problem }}</li>
-      </ul>
-    </div>
+    <WarningList
+      title="A team of these sprints may be missing from the list. Refresh to read them again."
+      :warnings="sprintWarnings"
+      item-testid="team-sprint-warning"
+      data-testid="team-sprint-warnings"
+    />
+    <ErrorBanner
+      v-if="sprintTeamsApi.error.value"
+      :error="sprintTeamsApi.error.value"
+      title="The teams of the sprints cannot be read: a team may be missing from the list."
+      data-testid="team-sprint-error"
+    />
     <p
       v-if="missingIn.length > 0"
       class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"

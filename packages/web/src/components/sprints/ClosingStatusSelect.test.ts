@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createWriteQueue, type WriteQueue } from '../../composables/useOptimisticField.js';
+import { createWriteQueue } from '../../composables/useOptimisticField.js';
 import { fakeApi, type FakeRoutes } from '../../testing/fake-api.js';
 import ClosingStatusSelect from './ClosingStatusSelect.vue';
 import type { ClosingTask } from './closing.js';
@@ -52,10 +52,10 @@ function held() {
   return { route, answer: (response: Response) => give(response) };
 }
 
-function mountSelect(routes: FakeRoutes = {}, disabled = false, queue?: WriteQueue) {
+function mountSelect(routes: FakeRoutes = {}, disabled = false, queue = createWriteQueue()) {
   const api = fakeApi(routes);
   const wrapper = mount(ClosingStatusSelect, {
-    props: { task: ONGOING, disabled, ...(queue === undefined ? {} : { queue }) },
+    props: { task: ONGOING, disabled, queue },
     global: { provide: api.provide },
     attachTo: document.body,
   });

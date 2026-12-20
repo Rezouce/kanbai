@@ -6,15 +6,15 @@ import { useRepoNames } from '../../composables/useRepoNames.js';
 import { useTeam } from '../../composables/useTeam.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
 import WarningList from '../ui/WarningList.vue';
-import type { FollowedRepository, SprintTeam } from './repositories.js';
+import type { FollowedRepository, SprintTeam, SprintTeamsWarning } from './repositories.js';
 
 /**
  * "Your team": the team whose tasks and sprints the screens show in repositories shared by
  * several teams (those whose `.kanbai.yaml` declares `teams`). The choices are the teams the
  * followed repositories declare, and the teams found in the sprints of the repositories that
  * declare none (`Sprint 4 · api`, `GET /api/team/sprint-teams`, read again when the followed
- * repositories change); a change is saved at once. Repositories whose sprints cannot be read
- * (`WarningList`), or a failed read (`ErrorBanner`), are said under the select. Shown only when there is a team to choose, such a
+ * repositories change); a change is saved at once. Repositories whose sprints cannot be read,
+ * or a failed read, are said under the select. Shown only when there is a team to choose, such a
  * warning, or the user already has a team.
  */
 const props = defineProps<{ repos: readonly FollowedRepository[] }>();
@@ -26,7 +26,7 @@ const { repoLabel } = useRepoNames();
 const sprintTeamsApi = useApi();
 const sprintTeams = ref<readonly SprintTeam[]>([]);
 /** Repositories whose sprints could not be read: a team of theirs may be missing. */
-const sprintWarnings = ref<readonly { code: string; message: string }[]>([]);
+const sprintWarnings = ref<readonly SprintTeamsWarning[]>([]);
 /** The latest read wins: the followed repositories may change while one is on its way. */
 const sprintTeamsReads = useLatestRequest();
 watch(

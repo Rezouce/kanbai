@@ -99,6 +99,36 @@ describe('sprintTeams', () => {
     expect(result.warnings[0]?.message).toContain('timeout');
   });
 
+  it('warns once about each repository without teams whose milestones cannot be read', async () => {
+    const OPS: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/ops' };
+    const { service, github } = setup(
+      [
+        repo('acme/api', ['Sprint 4 · api']),
+        repo('acme/web', ['Sprint 9 · web']),
+        repo('acme/ops', ['Sprint 1 · ops']),
+        // Declares its teams: its milestones are not read for teams, nor warned about.
+        repo('acme/shared', ['Sprint 1 · qa'], SHARED_RULES),
+      ],
+      [API, WEB, OPS, SHARED],
+    );
+    const listMilestones = github.listMilestones.bind(github);
+    vi.spyOn(github, 'listMilestones').mockImplementation((path) =>
+      path === 'acme/api'
+        ? listMilestones(path)
+        : Promise.reject(
+            new ForgeError('timeout', { forge: 'github', host: 'github.com', status: null }),
+          ),
+    );
+
+    const result = await service.sprintTeams();
+
+    expect(result.teams).toEqual([{ team: 'api', repos: [API] }]);
+    expect(result.warnings).toEqual([
+      expect.objectContaining({ repo: WEB, code: 'unreachable' }) as unknown,
+      expect.objectContaining({ repo: OPS, code: 'unreachable' }) as unknown,
+    ]);
+  });
+
   it('warns about a repository whose rules cannot be read, and lists the others', async () => {
     const { service, github } = setup(
       [repo('acme/api', ['Sprint 4 · api']), repo('acme/web', ['Sprint 9 · web'])],

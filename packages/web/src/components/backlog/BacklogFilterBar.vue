@@ -18,16 +18,15 @@ import {
  * Filters bar of the backlog (v1 `TaskFilterBar`): one drop-down of checkboxes per filter, whose
  * button names the single selected value or counts them. The filters live in the parent
  * (`v-model`). One drop-down is open at a time; a click outside or Escape closes it.
- * With `attentionButton` (the backlog), a Needs attention button after the drop-downs ticks Not
- * ready and Not blocked, or unticks them when it is on (`aria-pressed`). The Kanban has no Ready
- * and Blocked filters, so it does not show it.
+ * When the groups hold Ready and Blocked (the backlog, not the Kanban), a Needs attention button
+ * after the drop-downs ticks Not ready and Not blocked, or unticks them when it is on
+ * (`aria-pressed`).
  * With `sprintName` (the active sprint) and `v-model:sprint-tasks`, a last drop-down hides or
  * shows the tasks of that sprint; it is not one of the filters, so Clear filters leaves it.
  */
 const props = defineProps<{
   groups: readonly FilterGroup[];
   sprintName?: string | null;
-  attentionButton?: boolean;
 }>();
 const model = defineModel<BacklogFilters>({ required: true });
 const sprintTasks = defineModel<SprintTasks>('sprintTasks');
@@ -45,6 +44,12 @@ function choicesOf(group: FilterGroup): FilterChoice[] {
     .map((value) => ({ value, label: value === '' ? '(none)' : value }));
   return [...group.choices, ...extra];
 }
+
+const attentionButton = computed(
+  () =>
+    props.groups.some((group) => group.key === 'ready') &&
+    props.groups.some((group) => group.key === 'blocked'),
+);
 
 const groupsWithChoices = computed(() =>
   props.groups.map((group) => ({ ...group, all: choicesOf(group) })),

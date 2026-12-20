@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import type { ApiClient } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useOptimisticField, type WriteQueue } from '../../composables/useOptimisticField.js';
 import { isBlank } from '../../markdown/dod.js';
-import AppButton from '../ui/AppButton.vue';
-import AppDialog from '../ui/AppDialog.vue';
 import AppIcon from '../ui/AppIcon.vue';
-import ErrorBanner from '../ui/ErrorBanner.vue';
+import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import {
@@ -39,16 +37,27 @@ const emit = defineEmits<{
 }>();
 
 const STATUSES: readonly TaskStatus[] = ['todo', 'in-progress', 'done', 'abandoned'];
+const ABANDON_CONSEQUENCES = [
+  'KanbAI posts the reason as a comment, adds the abandoned label and closes the issue as not planned.',
+  'The sprint closing then counts it as not Done.',
+];
 
 const { send } = useApi();
-const dialog = useApi();
 
 function param() {
   const { repo, number } = props.task.ref;
   return { host: repo.host, path: repo.path, number: String(number) };
 }
 
-function write(status: Exclude<TaskStatus, 'abandoned'>) {
+/** Reason typed in the Abandon dialog. */
+const abandonReason = ref('');
+/** The reason sent: the one confirmed, even when the write waits in the queue of the task. */
+let confirmedReason = '';
+/** The last write is an abandon, whose refusal the dialog shows instead of the select. */
+const lastWriteIsAbandon = ref(false);
+const abandonDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null);
+
+function write(status: TaskStatus) {
   return (api: ApiClient) => {
     const endpoint = taskEndpoint(api);
     switch (status) {
@@ -58,32 +67,16 @@ function write(status: Exclude<TaskStatus, 'abandoned'>) {
         return endpoint.start.$post({ param: param(), json: { keepAssignee: true } });
       case 'done':
         return endpoint.done.$post({ param: param() });
+      case 'abandoned':
+        return endpoint.abandon.$post({ param: param(), json: { reason: confirmedReason } });
     }
   };
 }
 
-/** Reason typed in the Abandon dialog; null while the dialog is closed. */
-const abandonReason = ref<string | null>(null);
-/**
- * An abandon is confirmed and not answered yet. The write may wait in the queue of the task
- * behind a type write: the dialog and its reason stay locked meanwhile, so that what is sent is
- * what was confirmed, and not once cancelled.
- */
-const abandoning = ref(false);
-const canConfirm = computed(() => !abandoning.value && !isBlank(abandonReason.value ?? ''));
-
 const status = useOptimisticField(
   () => props.task.status,
   async (next: TaskStatus) => {
-    const body: TaskBody =
-      next === 'abandoned'
-        ? await dialog.send((api) =>
-            taskEndpoint(api).abandon.$post({
-              param: param(),
-              json: { reason: abandonReason.value ?? '' },
-            }),
-          )
-        : await send(write(next));
+    const body: TaskBody = await send(write(next));
     emit('changed', { status: body.task.status, assignee: body.task.assignee?.login ?? null });
   },
   { queue: props.queue },
@@ -100,28 +93,20 @@ function onChange(event: Event): void {
   if (next === 'abandoned') {
     // Shown as it was until the reason is given.
     select.value = status.value.value;
-    dialog.error.value = null;
     abandonReason.value = '';
+    abandonDialog.value?.show();
     return;
   }
+  lastWriteIsAbandon.value = false;
   void status.set(next);
 }
 
-function closeDialog(): void {
-  if (!abandoning.value) abandonReason.value = null;
-}
-
-/** The Abandon button, and Enter in the reason as for the other one-line reasons. */
+/** The action of the Abandon dialog: a refusal throws, so that the dialog keeps it. */
 async function abandon(): Promise<void> {
-  if (!canConfirm.value) return;
-  abandoning.value = true;
-  try {
-    await status.set('abandoned');
-  } finally {
-    abandoning.value = false;
-  }
-  // A refusal keeps the dialog open with its reason.
-  if (status.error.value === null) abandonReason.value = null;
+  confirmedReason = abandonReason.value;
+  lastWriteIsAbandon.value = true;
+  await status.set('abandoned');
+  if (status.error.value !== null) throw status.error.value;
 }
 </script>
 
@@ -147,48 +132,33 @@ async function abandon(): Promise<void> {
       <SaveStatus :state="status.state.value" class="w-3" />
     </span>
     <span
-      v-if="status.error.value && abandonReason === null"
+      v-if="status.error.value && !lastWriteIsAbandon"
       role="alert"
       class="max-w-48 text-xs text-danger-text"
       data-testid="closing-status-error"
       >{{ status.error.value.message }}</span
     >
 
-    <AppDialog
-      :open="abandonReason !== null"
+    <ConfirmDialog
+      ref="abandonDialog"
       :title="`Abandon ${shortRef(task.ref)}?`"
-      :dismissible="!abandoning"
-      @close="closeDialog"
+      :consequences="ABANDON_CONSEQUENCES"
+      confirm-label="Abandon"
+      :confirm-disabled="isBlank(abandonReason)"
+      :action="abandon"
     >
-      <p class="m-0 text-[13px] text-text-secondary">
-        KanbAI posts the reason as a comment, adds the abandoned label and closes the issue as not
-        planned. The sprint closing then counts it as not Done.
-      </p>
-      <label class="flex flex-col gap-1 text-[13px] font-medium">
-        Reason (required)
-        <input
-          v-if="abandonReason !== null"
-          v-model="abandonReason"
-          type="text"
-          class="min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] font-normal text-text"
-          data-testid="closing-abandon-reason"
-          :readonly="abandoning"
-          @keydown.enter.prevent="abandon"
-        />
-      </label>
-      <ErrorBanner v-if="dialog.error.value" :error="dialog.error.value" title="Not done." />
-      <template #actions>
-        <AppButton :disabled="abandoning" data-testid="closing-abandon-cancel" @click="closeDialog"
-          >Cancel</AppButton
-        >
-        <AppButton
-          variant="danger"
-          :disabled="!canConfirm"
-          data-testid="closing-abandon-confirm"
-          @click="abandon"
-          >Abandon</AppButton
-        >
+      <template #default="{ pending }">
+        <label class="flex flex-col gap-1 text-[13px] font-medium">
+          Reason (required)
+          <input
+            v-model="abandonReason"
+            type="text"
+            class="min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] font-normal text-text"
+            data-testid="closing-abandon-reason"
+            :readonly="pending"
+          />
+        </label>
       </template>
-    </AppDialog>
+    </ConfirmDialog>
   </span>
 </template>

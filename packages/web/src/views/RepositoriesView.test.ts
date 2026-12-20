@@ -155,7 +155,10 @@ describe('RepositoriesView', () => {
       'GET /api/repos/names': () =>
         Response.json({ names: [{ host: API.host, path: API.path, name: 'Billing' }] }),
       'GET /api/team/sprint-teams': () =>
-        Response.json({ teams: [{ team: 'api', repos: [API] }], warnings: [] }),
+        Response.json({
+          teams: [{ team: 'api', repos: [API, { ...API, path: 'acme/web' }] }],
+          warnings: [],
+        }),
       'PUT /api/team': async (request) => {
         bodies.push(await request.json());
         return Response.json({ team: 'api' });
@@ -168,7 +171,7 @@ describe('RepositoriesView', () => {
       'web',
     ]);
     expect(wrapper.get('[data-testid="team-from-sprints"]').text()).toBe(
-      'Found in the sprints of repositories that declare no teams: api (Billing).',
+      'Found in the sprints of repositories that declare no teams: api (Billing, github.com/acme/web).',
     );
 
     await select.setValue('api');

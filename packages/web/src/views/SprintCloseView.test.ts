@@ -1513,7 +1513,7 @@ describe('SprintCloseView', () => {
       reason.value = 'Replaced by the gateway.';
       reason.dispatchEvent(new Event('input'));
       await flushPromises();
-      document.querySelector<HTMLElement>('[data-testid="closing-abandon-confirm"]')!.click();
+      document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
       await settle();
 
       const line = row(view, 'acme/api#13');
@@ -1562,9 +1562,7 @@ describe('SprintCloseView', () => {
       expect(sent).toEqual([]);
       // Shown as it was until the reason is given.
       expect(select(view, 'acme/api#13').element.value).toBe('in-progress');
-      const confirm = document.querySelector<HTMLButtonElement>(
-        '[data-testid="closing-abandon-confirm"]',
-      )!;
+      const confirm = document.querySelector<HTMLButtonElement>('[data-testid="confirm-confirm"]')!;
       expect(confirm.disabled).toBe(true);
 
       const reason = document.querySelector<HTMLInputElement>(
@@ -1591,7 +1589,7 @@ describe('SprintCloseView', () => {
 
       await select(view, 'acme/api#13').setValue('abandoned');
       await flushPromises();
-      document.querySelector<HTMLElement>('[data-testid="closing-abandon-cancel"]')!.click();
+      document.querySelector<HTMLElement>('[data-testid="confirm-cancel"]')!.click();
       await flushPromises();
 
       expect(dialog()).toBeNull();
@@ -1618,7 +1616,7 @@ describe('SprintCloseView', () => {
       reason.value = 'Replaced by the gateway.';
       reason.dispatchEvent(new Event('input'));
       await flushPromises();
-      document.querySelector<HTMLElement>('[data-testid="closing-abandon-confirm"]')!.click();
+      document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
       await flushPromises();
 
       expect(dialog()?.textContent).toContain('GitHub refused the change.');

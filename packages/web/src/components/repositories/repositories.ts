@@ -10,11 +10,11 @@ export type FollowedRepository = InferResponseType<
 
 export type RepoRef = FollowedRepository['repo'];
 
+type SprintTeamsBody = InferResponseType<ApiClient['api']['team']['sprint-teams']['$get'], 200>;
 /** A team of `GET /api/team/sprint-teams`, found in the sprints of repositories without `teams`. */
-export type SprintTeam = InferResponseType<
-  ApiClient['api']['team']['sprint-teams']['$get'],
-  200
->['teams'][number];
+export type SprintTeam = SprintTeamsBody['teams'][number];
+/** A repository of `GET /api/team/sprint-teams` whose sprints could not be read. */
+export type SprintTeamsWarning = SprintTeamsBody['warnings'][number];
 export type ForgeKind = RepoRef['forge'];
 
 /** A `RepoRef` read from error details. */

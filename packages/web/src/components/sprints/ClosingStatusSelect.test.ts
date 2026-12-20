@@ -173,10 +173,10 @@ describe('ClosingStatusSelect', () => {
       expect(api.requests).toEqual([]);
       expect(select(wrapper).element.value).toBe('in-progress');
       expect(dialog()?.textContent).toContain('Abandon acme/api#13?');
-      expect(inDialog<HTMLButtonElement>('closing-abandon-confirm')?.disabled).toBe(true);
+      expect(inDialog<HTMLButtonElement>('confirm-confirm')?.disabled).toBe(true);
 
       await typeReason('Out of scope');
-      inDialog('closing-abandon-confirm')?.click();
+      inDialog('confirm-confirm')?.click();
       await flushPromises();
 
       expect(bodies).toEqual([{ reason: 'Out of scope' }]);
@@ -220,7 +220,7 @@ describe('ClosingStatusSelect', () => {
       await select(wrapper).setValue('abandoned');
       await flushPromises();
       await typeReason('Out of scope');
-      inDialog('closing-abandon-cancel')?.click();
+      inDialog('confirm-cancel')?.click();
       await flushPromises();
 
       expect(dialog()).toBeNull();
@@ -235,15 +235,14 @@ describe('ClosingStatusSelect', () => {
       await select(wrapper).setValue('abandoned');
       await flushPromises();
       await typeReason('Out of scope');
-      inDialog('closing-abandon-confirm')?.click();
+      inDialog('confirm-confirm')?.click();
       await flushPromises();
-      expect(inDialog<HTMLButtonElement>('closing-abandon-confirm')?.disabled).toBe(true);
-      expect(inDialog<HTMLButtonElement>('closing-abandon-cancel')?.disabled).toBe(true);
+      expect(inDialog<HTMLButtonElement>('confirm-confirm')?.disabled).toBe(true);
+      expect(inDialog<HTMLButtonElement>('confirm-cancel')?.disabled).toBe(true);
 
       write.answer(refusal('already-closed', 'acme/api#13 is closed.'));
       await flushPromises();
 
-      expect(dialog()?.textContent).toContain('Not done.');
       expect(dialog()?.textContent).toContain('acme/api#13 is closed.');
       expect(inDialog<HTMLInputElement>('closing-abandon-reason')?.value).toBe('Out of scope');
       expect(inDialog<HTMLInputElement>('closing-abandon-reason')?.readOnly).toBe(false);
@@ -281,12 +280,15 @@ describe('ClosingStatusSelect', () => {
       await flushPromises();
       // The reason sent is the one confirmed: it cannot change while the abandon waits.
       expect(inDialog<HTMLInputElement>('closing-abandon-reason')?.readOnly).toBe(true);
-      expect(inDialog<HTMLButtonElement>('closing-abandon-cancel')?.disabled).toBe(true);
-      expect(inDialog<HTMLButtonElement>('closing-abandon-confirm')?.disabled).toBe(true);
+      expect(inDialog<HTMLButtonElement>('confirm-cancel')?.disabled).toBe(true);
+      expect(inDialog<HTMLButtonElement>('confirm-confirm')?.disabled).toBe(true);
 
-      // Neither a second Enter nor Cancel closes it meanwhile.
+      // Neither a second Enter, Cancel nor Escape closes it meanwhile.
       enter();
-      inDialog('closing-abandon-cancel')?.click();
+      inDialog('confirm-cancel')?.click();
+      inDialog('closing-abandon-reason')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
       await flushPromises();
       expect(dialog()).not.toBeNull();
       expect(bodies).toEqual([]);

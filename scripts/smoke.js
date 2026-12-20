@@ -169,8 +169,8 @@ ${guide}`);
       await copyFile(tarball, copied);
       // The check scripts/publish-release.js applies to the file it gets.
       const packaged = tarballVersion(await readFile(copied));
-      if (packaged !== readVersion()) {
-        fail(`${copied} holds the kanbai package ${packaged}, not ${readVersion()}.`);
+      if (packaged !== version) {
+        fail(`${copied} holds the kanbai package ${packaged}, not ${version}.`);
       }
       console.log(`\n  kanbai.tgz copied to ${process.env.KANBAI_RELEASE_DIR}.`);
     }

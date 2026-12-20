@@ -38,7 +38,7 @@ export async function updateNotice(
         `  git clone https://github.com/${RELEASES_REPO}.git && cd kanbai`,
         // refs/tags/: the tag itself, even if a branch has the same name.
         `  git checkout refs/tags/${tag}`,
-        'then the build commands of its README that follow the clone.',
+        'then, as its README says, enable Corepack and run the build commands that follow the clone.',
       ].join('\n');
   return `A new version of KanbAI is available: ${latest.join('.')} (you have ${current}).\n${how}\n${RESTART}\n`;
 }

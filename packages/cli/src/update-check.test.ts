@@ -78,7 +78,7 @@ describe('updateNotice', () => {
         `Its package is not attached yet: see ${RELEASES}/tag/v0.2.0. To build that version from the sources, run:`,
         '  git clone https://github.com/Rezouce/kanbai.git && cd kanbai',
         '  git checkout refs/tags/v0.2.0',
-        'then the build commands of its README that follow the clone.',
+        'then, as its README says, enable Corepack and run the build commands that follow the clone.',
       ].join('\n'),
     );
     for (const assets of [

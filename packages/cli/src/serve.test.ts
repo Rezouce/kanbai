@@ -247,17 +247,18 @@ describe('kanbai serve update check', () => {
     const fetchMock = vi.fn<typeof fetch>(() =>
       Promise.resolve(Response.json({ ...RELEASE, tag_name: `v${readVersion()}` })),
     );
-    const result = await run(
+    // start, not run: stderr is read after GitHub answered, not when the command returns.
+    const result = start(
       ['--port', '0', '--no-open'],
       { fetch: fetchMock },
       { serverServices: fakeServicesInRealMode },
     );
-    expect(result.code).toBe(0);
+    expect(await result.code).toBe(0);
     await settled();
     // A pre-release in package.json (a local build) is not compared: GitHub is not asked.
     const stable = parseReleaseVersion(readVersion()) !== null;
     expect(fetchMock).toHaveBeenCalledTimes(stable ? 1 : 0);
-    expect(result.stderr).toBe('');
+    expect(result.stderr()).toBe('');
   });
 
   it('drops the notice when stderr fails by the time GitHub answers', async () => {
@@ -406,16 +407,16 @@ describe('kanbai serve update check', () => {
 
   it('prints nothing more when the running version is the latest one', async () => {
     const fetchMock = latest();
-    const result = await run(
+    const result = start(
       ['--port', '0', '--no-open'],
       { fetch: fetchMock },
       { serverServices: fakeServicesInRealMode },
       '0.2.0',
     );
-    expect(result.code).toBe(0);
+    expect(await result.code).toBe(0);
     await settled();
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(result.stderr).toBe('');
+    expect(result.stderr()).toBe('');
   });
 
   it('serves as usual when GitHub cannot be reached', async () => {

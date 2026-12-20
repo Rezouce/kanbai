@@ -14,6 +14,7 @@ import {
   type CliRuntime,
   type ServeOutput,
 } from './index.js';
+import { parseReleaseVersion } from './version.js';
 
 const INDEX_HTML = '<!doctype html><title>KanbAI</title><div id="app"></div>';
 
@@ -46,7 +47,7 @@ interface Run {
 async function run(
   argv: string[],
   serveRuntime: CliRuntime['serve'] = {},
-  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'fetch' | 'stderr'>> = {},
+  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'stderr'>> = {},
   version?: string,
 ): Promise<Run & { server: RunningServer | undefined }> {
   const running = start(argv, serveRuntime, cliRuntime, version);
@@ -58,7 +59,7 @@ async function run(
 function start(
   argv: string[],
   serveRuntime: CliRuntime['serve'] = {},
-  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'fetch' | 'stderr'>> = {},
+  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'stderr'>> = {},
   version?: string,
 ) {
   let stdout = '';
@@ -221,13 +222,15 @@ describe('kanbai serve update check', () => {
 
   it('prints the newer release and its install command on stderr, after the URL', async () => {
     const fetchMock = latest();
+    const opened = vi.fn(() => Promise.resolve());
     const result = start(
-      ['--port', '0', '--no-open'],
-      {},
-      { serverServices: fakeServicesInRealMode, fetch: fetchMock },
+      ['--port', '0'],
+      { fetch: fetchMock, openBrowser: opened },
+      { serverServices: fakeServicesInRealMode },
       '0.1.0',
     );
     expect(await result.code).toBe(0);
+    expect(opened).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(result.writes()).toHaveLength(2));
     const [url, update] = result.writes();
     expect(url).toBe(
@@ -246,12 +249,14 @@ describe('kanbai serve update check', () => {
     );
     const result = await run(
       ['--port', '0', '--no-open'],
-      {},
-      { serverServices: fakeServicesInRealMode, fetch: fetchMock },
+      { fetch: fetchMock },
+      { serverServices: fakeServicesInRealMode },
     );
     expect(result.code).toBe(0);
     await settled();
-    expect(fetchMock).toHaveBeenCalledOnce();
+    // A pre-release in package.json (a local build) is not compared: GitHub is not asked.
+    const stable = parseReleaseVersion(readVersion()) !== null;
+    expect(fetchMock).toHaveBeenCalledTimes(stable ? 1 : 0);
     expect(result.stderr).toBe('');
   });
 
@@ -261,8 +266,8 @@ describe('kanbai serve update check', () => {
     });
     const result = await run(
       ['--port', '0', '--no-open'],
-      {},
-      { serverServices: fakeServicesInRealMode, fetch: latest(), stderr },
+      { fetch: latest() },
+      { serverServices: fakeServicesInRealMode, stderr },
       '0.1.0',
     );
     expect(result.code).toBe(0);
@@ -290,8 +295,8 @@ describe('kanbai serve update check', () => {
     );
     const result = start(
       ['--port', '0', '--no-open'],
-      {},
-      { serverServices: fakeServicesInRealMode, fetch: pending },
+      { fetch: pending },
+      { serverServices: fakeServicesInRealMode },
       '0.1.0',
     );
     expect(await result.code).toBe(0);
@@ -317,8 +322,8 @@ describe('kanbai serve update check', () => {
     );
     const result = start(
       ['--port', '0', '--no-open'],
-      {},
-      { serverServices: fakeServicesInRealMode, fetch: pending },
+      { fetch: pending },
+      { serverServices: fakeServicesInRealMode },
       '0.1.0',
     );
     expect(await result.code).toBe(0);
@@ -334,8 +339,8 @@ describe('kanbai serve update check', () => {
     const fetchMock = latest();
     const result = await run(
       ['--port', '0', '--no-open'],
-      {},
-      { serverServices: fakeServicesInRealMode, fetch: fetchMock },
+      { fetch: fetchMock },
+      { serverServices: fakeServicesInRealMode },
       '0.2.0',
     );
     expect(result.code).toBe(0);
@@ -348,8 +353,8 @@ describe('kanbai serve update check', () => {
     const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError('fetch failed')));
     const result = start(
       ['--port', '0', '--no-open'],
-      {},
-      { serverServices: fakeServicesInRealMode, fetch: offline },
+      { fetch: offline },
+      { serverServices: fakeServicesInRealMode },
       '0.1.0',
     );
     expect(await result.code).toBe(0);
@@ -365,8 +370,8 @@ describe('kanbai serve update check', () => {
       const fetchMock = latest();
       const result = await run(
         ['--port', String(blocker.port), '--no-open'],
-        {},
-        { serverServices: fakeServicesInRealMode, fetch: fetchMock },
+        { fetch: fetchMock },
+        { serverServices: fakeServicesInRealMode },
         '0.1.0',
       );
       expect(result.code).toBe(2);
@@ -379,7 +384,7 @@ describe('kanbai serve update check', () => {
 
   it('does not ask GitHub on the fake forge', async () => {
     const fetchMock = latest();
-    const result = await run(['--port', '0', '--no-open'], {}, { fetch: fetchMock }, '0.1.0');
+    const result = await run(['--port', '0', '--no-open'], { fetch: fetchMock }, {}, '0.1.0');
     expect(result.code).toBe(0);
     await settled();
     expect(fetchMock).not.toHaveBeenCalled();
@@ -389,8 +394,8 @@ describe('kanbai serve update check', () => {
     const fetchMock = latest();
     const result = start(
       ['--port', '0', '--no-open', '--json'],
-      {},
-      { serverServices: fakeServicesInRealMode, fetch: fetchMock },
+      { fetch: fetchMock },
+      { serverServices: fakeServicesInRealMode },
       '0.1.0',
     );
     expect(await result.code).toBe(0);

@@ -6,13 +6,17 @@ export type ReleaseVersion = readonly [number, number, number];
 
 /** The version of the `kanbai` package, from its package.json (one level above src/ and dist/). */
 export function readVersion(): string {
-  const manifest = JSON.parse(
+  const manifest: unknown = JSON.parse(
     readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-  ) as { version?: unknown };
-  if (typeof manifest.version !== 'string') {
-    throw new Error('packages/cli/package.json has no version.');
+  );
+  const version =
+    typeof manifest === 'object' && manifest !== null && 'version' in manifest
+      ? manifest.version
+      : undefined;
+  if (typeof version !== 'string') {
+    throw new Error('The package.json of kanbai has no "version" string.');
   }
-  return manifest.version;
+  return version;
 }
 
 /**

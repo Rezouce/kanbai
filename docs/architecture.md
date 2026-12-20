@@ -213,8 +213,10 @@ Implemented in `packages/server/src/`:
   `kanbai serve --no-open` on a free port with `KANBAI_FORGE=fake`, fetches `/`, a script of the
   web app and `/api/health`, and stops it. Last, it runs `kanbai serve` on the real forge with an
   empty configuration and GitHub's answer (a newer version) replaced by a preloaded module
-  (`NODE_OPTIONS=--import`), and waits for the update notice (none for a pre-release). pnpm and
-  npm run with no shell. It needs the npm registry, for the dependencies. With
+  (`NODE_OPTIONS=--import`), and waits for the update notice (none for a pre-release); then
+  again with a late answer and stderr closed by the reader, and checks that the server still
+  answers. pnpm and npm run with no shell when their JavaScript entry or pnpm's own executable is
+  found, through the shell otherwise. It needs the npm registry, for the dependencies. With
   `KANBAI_RELEASE_DIR`, it copies the `kanbai.tgz` that passed every check there.
 - Versions (`packages/cli/src/version.ts`): `readVersion`, `parseReleaseVersion` (`x.y.z`),
   `compareVersions` and `tagRefusal`. It imports only Node and uses erasable types, so the
@@ -228,12 +230,14 @@ Implemented in `packages/server/src/`:
   failed job can be re-run). Only the `publish` job may write. It checks out two files
   (`scripts/publish-release.js`, `packages/cli/src/version.ts`), installs nothing, and gives
   `GH_TOKEN` to its last step only; the actions of both jobs are pinned to a commit. Releases
-  run one at a time (`concurrency`). `publish-release.js` refuses a tag that does not point to
-  the tested commit, before the upload and again before publishing. It creates the release as a
-  draft with `kanbai.tgz` and generated notes (a re-run reuses its draft, and stops with success
+  run one at a time, in push order (`concurrency` with `queue: max`: up to 100 waiting runs; past
+  that, GitHub cancels the oldest waiting one, to re-run by hand). `publish-release.js` refuses a
+  tag that does not point to the tested commit, before the upload and again before publishing. It
+  publishes only a file named `kanbai.tgz`. It creates the release as a draft with that file and
+  generated notes (a re-run puts its own tested file in the draft it finds, and stops with success
   when the release is already public with its package), checks that the file is uploaded, then
-  publishes it, marked "Latest" only when it is newer than every published stable release (all
-  the pages of the list). A draft is never the latest release, so
+  publishes it, marked "Latest" only when it is newer than every published stable release (all the
+  pages of the list). A draft is never the latest release, so
   `releases/latest/download/kanbai.tgz` (the README's install command) never points at a
   release without its package. `packages/cli/src/publish-release.test.ts` runs the script
   against a fake `gh`, and checks that the workflows hand the tested file to it. Recommended on

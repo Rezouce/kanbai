@@ -30,7 +30,7 @@ function answering(status: number, body: unknown) {
 }
 
 function notice(latest: string, current: string, how: string): string {
-  return `A new version of KanbAI is available: ${latest} (you have ${current}).\n${how}\n`;
+  return `A new version of KanbAI is available: ${latest} (you have ${current}).\n${how}\nThen stop kanbai serve (Ctrl+C) and start it again.\n`;
 }
 
 afterEach(() => {

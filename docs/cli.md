@@ -408,6 +408,7 @@ KanbAI. When it is newer than the running version, stderr gets, after the URL:
 ```text
 A new version of KanbAI is available: 0.2.0 (you have 0.1.0).
 Install it with: npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai.tgz
+Then stop kanbai serve (Ctrl+C) and start it again.
 ```
 
 When the release has no package uploaded, the second line gives its page and how to build that

@@ -26,10 +26,8 @@ export interface CliRuntime {
   readonly services?: () => Promise<CliServices>;
   /** `kanbai serve`. Default: `createServicesFromEnv(env)`. */
   readonly serverServices?: () => Promise<Services>;
-  /** `kanbai serve`: web app directory, browser, started server. */
+  /** `kanbai serve`: web app directory, browser, started server, request to GitHub. */
   readonly serve?: ServeRuntime;
-  /** `kanbai serve`: asks GitHub for the latest release. Default: the global `fetch`. */
-  readonly fetch?: typeof fetch;
 }
 
 export interface JsonOption {

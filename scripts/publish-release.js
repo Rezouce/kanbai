@@ -12,6 +12,7 @@ import { promisify } from 'node:util';
 import { compareVersions, parseReleaseVersion } from '../packages/cli/src/version.ts';
 
 const run = promisify(execFile);
+const PACKAGE = 'kanbai.tgz';
 
 async function gh(args) {
   const [file, prefix] =
@@ -20,7 +21,6 @@ async function gh(args) {
   return stdout.trim();
 }
 
-/** `gh`'s output read as JSON, refused unless `valid` accepts it. */
 async function ghJson(args, valid) {
   const text = await gh(args);
   const value = JSON.parse(text);
@@ -56,30 +56,23 @@ async function checkTag(tag, commit) {
   }
 }
 
+const isRelease = (value) =>
+  isObject(value) &&
+  typeof value.tag_name === 'string' &&
+  typeof value.draft === 'boolean' &&
+  typeof value.prerelease === 'boolean';
+
 /** Every release of the repository, drafts included, through all the pages. */
 async function allReleases() {
-  const lines = await gh([
-    'api',
-    '--paginate',
-    'repos/{owner}/{repo}/releases',
-    '--jq',
-    '.[] | {tag: .tag_name, draft: .draft, prerelease: .prerelease}',
-  ]);
-  return lines
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .map((line) => {
-      const release = JSON.parse(line);
-      if (
-        !isObject(release) ||
-        typeof release.tag !== 'string' ||
-        typeof release.draft !== 'boolean' ||
-        typeof release.prerelease !== 'boolean'
-      ) {
-        throw new Error(`Unexpected release in the list: ${line}`);
-      }
-      return release;
-    });
+  const pages = await ghJson(
+    ['api', '--paginate', '--slurp', 'repos/{owner}/{repo}/releases'],
+    (value) => Array.isArray(value) && value.every((page) => Array.isArray(page)),
+  );
+  return pages.flat().map((release) => {
+    if (!isRelease(release))
+      throw new Error(`Unexpected release in the list: ${JSON.stringify(release)}`);
+    return { tag: release.tag_name, draft: release.draft, prerelease: release.prerelease };
+  });
 }
 
 /** The state of `name` in the release of `tag`: `uploaded`, `starter` (failed), or undefined. */
@@ -94,13 +87,18 @@ export async function publish(tag, file, commit) {
   if (version === null) throw new Error(`${tag} is not a release tag.`);
   await checkTag(tag, commit);
   const name = basename(file);
+  // The name the README's link and `kanbai serve` download.
+  if (name !== PACKAGE)
+    throw new Error(`The package to publish must be named ${PACKAGE}, not ${name}.`);
 
   const releases = await allReleases();
   const existing = releases.find((release) => release.tag === tag);
   if (existing !== undefined && !existing.draft) {
     // A re-run after GitHub published it but failed to answer: done, the public file stays.
     if ((await assetState(tag, name)) === 'uploaded') return 'already';
-    throw new Error(`${tag} is already published, without ${name}: fix it on GitHub.`);
+    throw new Error(
+      `${tag} is already published, without ${name}. On GitHub, attach to that release the ${name} of this run (its "release" artifact), then re-run this job: it checks the file and stops.`,
+    );
   }
 
   // A draft is never the latest release: it goes public only once its package is uploaded.
@@ -116,8 +114,9 @@ export async function publish(tag, file, commit) {
       tag,
       '--generate-notes',
     ]);
-  } else if ((await assetState(tag, name)) !== 'uploaded') {
-    // A re-run on the draft of a failed run, whose upload failed: the file is replaced.
+  } else {
+    // A re-run on the draft of an earlier run: it gets the file this run tested, whatever the
+    // draft holds (a failed upload, the package of a commit the tag pointed to before).
     await gh(['release', 'upload', tag, file, '--clobber']);
   }
 

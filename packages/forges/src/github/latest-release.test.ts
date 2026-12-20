@@ -99,6 +99,24 @@ describe('fetchLatestRelease', () => {
     expect(timeout).toHaveBeenCalledExactlyOnceWith(3000);
   });
 
+  it('gives up when the body is still coming at the timeout', async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    const slowBody = vi.fn<FetchLike>((_url, init) => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"tag_name":"v0.2.0",'));
+          init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+        },
+      });
+      return Promise.resolve(new Response(body, { status: 200 }));
+    });
+    const pending = fetchLatestRelease('Rezouce/kanbai', options(slowBody));
+    await vi.waitFor(() => expect(slowBody).toHaveBeenCalledOnce());
+    deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+    expect(await pending).toBeNull();
+  });
+
   it('stops when the caller aborts', async () => {
     const caller = new AbortController();
     let seen: AbortSignal | undefined;

@@ -120,25 +120,46 @@ ${guide}`);
 
     // The real forge with an empty configuration calls no forge. GitHub's answer comes from a
     // module preloaded in the installed kanbai, so nothing reaches the network.
-    const newer = newerThan(version);
-    step(`kanbai serve --no-open, real forge, release ${newer} on GitHub`);
-    const preload = join(work, 'github-release.mjs');
-    await writeFile(preload, githubReleasePreload(newer));
-    const realEnv = { ...env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` };
-    delete realEnv.KANBAI_FORGE;
-    await withServer(kanbai, work, realEnv, async ({ output }) => {
-      if (parseReleaseVersion(version) === null) {
-        // A pre-release is not compared: no notice comes.
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        if (output.stderr() !== '') fail(`Unexpected notice:\n${output.stderr()}`);
-        console.log(`  ${version} is a pre-release: no notice.`);
-        return;
-      }
-      const notice = await output.until(() => /^Install it with: .*$/m.exec(output.stderr())?.[0]);
-      const wanted = `A new version of KanbAI is available: ${newer} (you have ${version}).`;
-      if (!output.stderr().includes(wanted)) fail(`Unexpected notice:\n${output.stderr()}`);
-      console.log(`  ${notice}`);
-    });
+    const running = parseReleaseVersion(version);
+    const newer = running === null ? '1.0.0' : newerThan(running);
+    const realEnv = async (name, answer, delayMs) => {
+      const preload = join(work, `${name}.mjs`);
+      await writeFile(preload, githubReleasePreload(answer, delayMs));
+      const real = { ...env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` };
+      delete real.KANBAI_FORGE;
+      return real;
+    };
+    if (newer === null) {
+      step(`kanbai serve --no-open, real forge: no stable version is above ${version}`);
+    } else {
+      step(`kanbai serve --no-open, real forge, release ${newer} on GitHub`);
+      await withServer(kanbai, work, await realEnv('newer', newer, 0), async ({ output }) => {
+        if (running === null) {
+          // A pre-release is not compared: no notice comes.
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          if (output.stderr() !== '') fail(`Unexpected notice:\n${output.stderr()}`);
+          console.log(`  ${version} is a pre-release: no notice.`);
+          return;
+        }
+        const notice = await output.until(
+          () => /^Install it with: .*$/m.exec(output.stderr())?.[0],
+        );
+        const wanted = `A new version of KanbAI is available: ${newer} (you have ${version}).`;
+        if (!output.stderr().includes(wanted)) fail(`Unexpected notice:\n${output.stderr()}`);
+        console.log(`  ${notice}`);
+      });
+
+      step('kanbai serve --no-open, real forge, stderr closed before GitHub answers');
+      const slow = await realEnv('slow', newer, 1000);
+      await withServer(kanbai, work, slow, async ({ url, child }) => {
+        child.stderr.destroy();
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (child.exitCode !== null) fail(`kanbai serve stopped with code ${child.exitCode}.`);
+        const health = JSON.parse(await get(`${url}/api/health`));
+        if (health.ok !== true) fail(`GET /api/health returned ${JSON.stringify(health)}.`);
+        console.log(`  ${url} still serves.`);
+      });
+    }
 
     if (process.env.KANBAI_RELEASE_DIR) {
       await mkdir(process.env.KANBAI_RELEASE_DIR, { recursive: true });
@@ -151,10 +172,6 @@ ${guide}`);
   }
 }
 
-/**
- * `scripts/release-check.js`: a stable version passes on its own tag and fails on another one; a
- * pre-release (a local build) fails on its own tag.
- */
 async function checkReleaseTag(version, work) {
   const check = join(SCRIPTS_DIR, 'release-check.js');
   const stable = parseReleaseVersion(version) !== null;
@@ -177,14 +194,12 @@ async function checkReleaseTag(version, work) {
   }
 }
 
-/** A stable version above `version` (above its x.y.z part for a pre-release). */
-function newerThan(version) {
-  const [major, minor, patch] = (/^(\d+)\.(\d+)\.(\d+)/.exec(version) ?? [0, 0, 0, 0])
-    .slice(1)
-    .map(Number);
+/** A stable version above `[major, minor, patch]`, or null when every number is at its limit. */
+function newerThan([major, minor, patch]) {
   if (Number.isSafeInteger(major + 1)) return `${major + 1}.0.0`;
   if (Number.isSafeInteger(minor + 1)) return `${major}.${minor + 1}.0`;
-  return `${major}.${minor}.${patch + 1}`;
+  if (Number.isSafeInteger(patch + 1)) return `${major}.${minor}.${patch + 1}`;
+  return null;
 }
 
 function step(text) {
@@ -268,21 +283,20 @@ async function withServer(kanbai, cwd, env, check) {
     const output = collect(child);
     const url = await output.until(() => /running on (http:\/\/\S+)/.exec(output.stdout())?.[1]);
     if (url !== `http://127.0.0.1:${port}`) fail(`kanbai serve printed ${url}.`);
-    await check({ url, output });
+    await check({ url, output, child });
   } finally {
     await stop(child);
   }
 }
 
-/** Answers the update check of the installed kanbai with a release `version` that has its package. */
-function githubReleasePreload(version) {
+/** Answers the update check of the installed kanbai, after `delayMs`, with a release `version` that has its package. */
+function githubReleasePreload(version, delayMs) {
   return `
 const realFetch = globalThis.fetch;
+const release = { tag_name: 'v${version}', assets: [{ name: 'kanbai.tgz', state: 'uploaded' }] };
 globalThis.fetch = (input, init) =>
   String(input) === 'https://api.github.com/repos/Rezouce/kanbai/releases/latest'
-    ? Promise.resolve(
-        Response.json({ tag_name: 'v${version}', assets: [{ name: 'kanbai.tgz', state: 'uploaded' }] }),
-      )
+    ? new Promise((resolve) => setTimeout(() => resolve(Response.json(release)), ${delayMs}))
     : realFetch(input, init);
 `;
 }

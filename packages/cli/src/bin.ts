@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readVersion, runCli } from './index.js';
 
-// A caller that closed stderr (`kanbai serve | head`, a launcher that only reads the URL) makes a
-// late write fail with EPIPE: the server keeps running, the text is lost.
+// A caller that closed stderr (a launcher that reads only the URL, then closes the pipe of the
+// errors) makes a late write fail with EPIPE: the server keeps running, the text is lost.
 process.stderr.on('error', () => {});
 
 process.exitCode = await runCli(

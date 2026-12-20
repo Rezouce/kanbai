@@ -33,13 +33,13 @@ export function startServer(options: StartServerOptions): Promise<RunningServer>
       server.off('error', reject);
       port = (server.address() as AddressInfo).port;
       const closed = new AbortController();
-      server.once('close', () => closed.abort());
       resolve({
         closed: closed.signal,
         port,
         url: `http://${HOST}:${String(port)}`,
         close: () =>
           new Promise<void>((done, fail) => {
+            closed.abort();
             server.close((error) => (error ? fail(error) : done()));
             if ('closeAllConnections' in server) server.closeAllConnections();
           }),

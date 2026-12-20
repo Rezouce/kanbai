@@ -184,7 +184,7 @@ Press Ctrl+C to stop.
       // an error document.
       if (services.mode === 'real' && options.json !== true) {
         // A server closed before GitHub answers aborts the request, and gets no notice.
-        void updateNotice(version, runtime.fetch, server.closed).then((notice) => {
+        void updateNotice(version, runtime.serve?.fetch, server.closed).then((notice) => {
           if (notice === null || server.closed.aborted) return;
           try {
             runtime.stderr(notice);

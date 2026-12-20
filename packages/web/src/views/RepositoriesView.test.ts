@@ -263,6 +263,52 @@ describe('RepositoriesView', () => {
     ).toEqual(['No team: show every task', 'web']);
   });
 
+  it('says nothing of an older sprint read that fails once the latest one answered', async () => {
+    let followed = false;
+    let failFirst: (response: Response) => void = () => undefined;
+    let reads = 0;
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: followed ? [okRepo(API)] : [] }),
+      'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/team/sprint-teams': () => {
+        reads += 1;
+        if (reads === 1) {
+          return new Promise<Response>((resolve) => {
+            failFirst = resolve;
+          });
+        }
+        return Response.json({ teams: [{ team: 'web', repos: [API] }], warnings: [] });
+      },
+      'POST /api/repos': () => {
+        followed = true;
+        return Response.json(
+          {
+            repo: API,
+            rules: RULES,
+            alreadyFollowed: false,
+            labels: { created: [], caseConflicts: [] },
+          },
+          { status: 201 },
+        );
+      },
+    });
+
+    await follow(wrapper, 'https://github.com/acme/api');
+    failFirst(
+      Response.json({ error: { code: 'unreachable', message: 'Timeout.' } }, { status: 502 }),
+    );
+    await flushPromises();
+
+    expect(reads).toBe(2);
+    expect(wrapper.find('[data-testid="team-sprint-error"]').exists()).toBe(false);
+    expect(
+      wrapper
+        .get('[data-testid="team-select"]')
+        .findAll('option')
+        .map((option) => option.text()),
+    ).toEqual(['No team: show every task', 'web']);
+  });
+
   it('says which repositories have sprints that cannot be read', async () => {
     const { wrapper } = await mountView({
       'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),

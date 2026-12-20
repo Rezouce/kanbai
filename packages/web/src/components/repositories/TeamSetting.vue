@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, ref, shallowRef, useId, watch } from 'vue';
+import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useRepoNames } from '../../composables/useRepoNames.js';
@@ -22,8 +23,12 @@ const props = defineProps<{ repos: readonly FollowedRepository[] }>();
 const { send, loading, error } = useApi();
 const { team, setTeam } = useTeam();
 const { repoLabel } = useRepoNames();
-/** Its failure only leaves these choices out, and is said: the declared teams can still be chosen. */
-const sprintTeamsApi = useApi();
+const { send: sendSprintTeams } = useApi();
+/**
+ * The failure of the latest read, which only leaves these choices out: the declared teams can
+ * still be chosen. An older read that fails once a newer one answered says nothing.
+ */
+const sprintTeamsError = shallowRef<ApiError | null>(null);
 const sprintTeams = ref<readonly SprintTeam[]>([]);
 /** Repositories whose sprints could not be read: a team of theirs may be missing. */
 const sprintWarnings = ref<readonly SprintTeamsWarning[]>([]);
@@ -33,8 +38,15 @@ watch(
   () => props.repos,
   async () => {
     const isLatest = sprintTeamsReads.begin();
-    const body = await sprintTeamsApi.call((api) => api.api.team['sprint-teams'].$get());
-    if (body === undefined || !isLatest()) return;
+    let body;
+    try {
+      body = await sendSprintTeams((api) => api.api.team['sprint-teams'].$get());
+    } catch (failure) {
+      if (isLatest()) sprintTeamsError.value = ApiError.from(failure);
+      return;
+    }
+    if (!isLatest()) return;
+    sprintTeamsError.value = null;
     sprintTeams.value = body.teams;
     sprintWarnings.value = body.warnings;
   },
@@ -70,7 +82,7 @@ const visible = computed(
     declared.value.size > 0 ||
     fromSprints.value.size > 0 ||
     sprintWarnings.value.length > 0 ||
-    sprintTeamsApi.error.value !== null ||
+    sprintTeamsError.value !== null ||
     (team.value ?? null) !== null,
 );
 
@@ -159,8 +171,8 @@ async function save(): Promise<void> {
       data-testid="team-sprint-warnings"
     />
     <ErrorBanner
-      v-if="sprintTeamsApi.error.value"
-      :error="sprintTeamsApi.error.value"
+      v-if="sprintTeamsError"
+      :error="sprintTeamsError"
       title="The teams of the sprints cannot be read: a team may be missing from the list."
       data-testid="team-sprint-error"
     />

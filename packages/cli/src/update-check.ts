@@ -34,7 +34,6 @@ export async function updateNotice(
     ? `Install it with: npm install --global ${base}/download/${encodeURIComponent(tag)}/${RELEASE_PACKAGE}`
     : [
         `Its package is not attached yet: see ${base}/tag/${encodeURIComponent(tag)}. To build that version from the sources, run:`,
-        // The clone line of the README, so its next commands run as written.
         `  git clone https://github.com/${RELEASES_REPO}.git && cd kanbai`,
         // refs/tags/: the tag itself, even if a branch has the same name.
         `  git checkout refs/tags/${tag}`,

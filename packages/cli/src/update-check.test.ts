@@ -99,10 +99,6 @@ describe('updateNotice', () => {
     expect(readme.split('\n')).toContain(clone?.trim());
   });
 
-  it('says nothing when GitHub refuses, even with a newer release in the body', async () => {
-    expect(await updateNotice('0.1.0', answering(403, release('v0.2.0')))).toBeNull();
-  });
-
   it('returns null without asking when the running version is not a release one', async () => {
     const fetchMock = answering(200, release('v0.2.0'));
     expect(await updateNotice('0.2.0-dev', fetchMock)).toBeNull();

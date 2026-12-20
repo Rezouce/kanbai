@@ -192,7 +192,6 @@ Press Ctrl+C to stop.
       // only an error document. The notice is a hint: any failure drops it.
       if (services.mode === 'real' && options.json !== true) {
         void updateNotice(version, runtime.serve?.fetch, server.closing)
-          // Returned: a stderr that fails (a promise, a throw) ends in the catch below.
           .then((notice) =>
             notice !== null && !server.closing.aborted ? runtime.stderr(notice) : undefined,
           )

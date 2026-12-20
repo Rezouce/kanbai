@@ -90,7 +90,10 @@ export function tagRefusal(tag: string, version: string): string | null {
     return `The package version ${version} is not x.y.z: only stable versions are released.`;
   }
   if (tag !== `v${version}`) {
-    return `The tag ${tag} is not v${version}, the version of packages/cli/package.json.`;
+    return (
+      `The tag ${tag} is not v${version}, the version of packages/cli/package.json.` +
+      ' v* tags cannot be moved or deleted: release a version not tagged yet (set it in packages/cli/package.json, merge, then tag that commit).'
+    );
   }
   return null;
 }

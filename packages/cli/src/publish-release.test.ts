@@ -461,11 +461,12 @@ describe('the release workflow', () => {
       const install = job.steps.findIndex((step) => step.run?.startsWith('pnpm install'));
       expect(check).toBeGreaterThan(-1);
       expect(check).toBeLessThan(install);
-      expect(job.steps[check]).toEqual({
-        name: 'Check the release tag',
+      // Its if and run, not its display name.
+      expect(job.steps[check]).toMatchObject({
         if: "startsWith(github.ref, 'refs/tags/')",
         run: 'node scripts/release-check.js check "$GITHUB_REF_NAME"',
       });
+      expect(job.steps[check]?.['continue-on-error']).toBeUndefined();
       // A failed check fails the job: nothing lets the next steps run anyway, but the upload of
       // the Playwright report, which only reads.
       expect(job['continue-on-error']).toBeUndefined();

@@ -15,7 +15,8 @@ describe('tagRefusal', () => {
   it('accepts v<version> of a stable version only', () => {
     expect(tagRefusal('v1.2.3', '1.2.3')).toBeNull();
     expect(tagRefusal('v1.2.4', '1.2.3')).toBe(
-      'The tag v1.2.4 is not v1.2.3, the version of packages/cli/package.json.',
+      'The tag v1.2.4 is not v1.2.3, the version of packages/cli/package.json.' +
+        ' v* tags cannot be moved or deleted: release a version not tagged yet (set it in packages/cli/package.json, merge, then tag that commit).',
     );
     expect(tagRefusal('1.2.3', '1.2.3')).not.toBeNull();
     for (const version of ['1.2.3-beta.1', 'v1.2.3', '0.9007199254740993.0']) {

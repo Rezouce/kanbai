@@ -85,8 +85,7 @@ describe('SidePanel', () => {
       decisionCount: 2,
     });
 
-    const done = panel.findAll('nav button').find((button) => button.text() === 'Done · 2');
-    await done?.trigger('click');
+    await tabButton(panel, 'Done · 2').trigger('click');
 
     expect(panel.get('li a[target="_blank"]').text()).toContain('(new tab)');
     expect(panel.findAll('li a + span').map((badge) => badge.text())).toEqual(['0 SP', '½ SP']);
@@ -95,8 +94,7 @@ describe('SidePanel', () => {
   it('closes the backlog when the facilitation ends', async () => {
     const { panel, isHost } = mountPanel();
     await flushPromises();
-    const backlog = panel.findAll('nav button').find((button) => button.text() === 'Backlog');
-    await backlog?.trigger('click');
+    await tabButton(panel, 'Backlog').trigger('click');
     await flushPromises();
     expect(panel.find('input[placeholder="Filter"]').exists()).toBe(true);
 
@@ -129,10 +127,7 @@ describe('SidePanel', () => {
     expect(panel.findAll('nav button').map((button) => button.text())).toContain(
       `Queue · ${String(MAX_QUEUE_LENGTH - 1)}`,
     );
-    await panel
-      .findAll('nav button')
-      .find((button) => button.text() === 'Backlog')
-      ?.trigger('click');
+    await tabButton(panel, 'Backlog').trigger('click');
     const queue = panel.findAll('button').find((button) => button.text() === 'Queue first 1');
     await queue?.trigger('click');
     await flushPromises();

@@ -247,6 +247,107 @@ describe('SprintPlanner', () => {
     expect(planner.emitted('close')).toHaveLength(1);
   });
 
+  it('asks again to accept the warnings after a planned value changes', async () => {
+    const { planner, requests } = mountPlanner(
+      board({ candidates: [row(1, 3, { nextSprint: true })] }),
+      (request) =>
+        request.path === '/api/host/sprint/preview'
+          ? jsonResponse({
+              ...PREVIEW,
+              totalPlannedSp: 3,
+              warnings: [{ code: 'capacity-deviation', message: 'Far from the capacity.' }],
+            })
+          : undefined,
+    );
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    const accept = () =>
+      planner
+        .findAll('label')
+        .find((label) => label.text() === 'Start anyway')
+        ?.get<HTMLInputElement>('input');
+    await accept()?.setValue(true);
+    expect(submit(planner).attributes('disabled')).toBeUndefined();
+
+    await planner.get('input[aria-label="Planned story points of acme/api#1"]').setValue('8');
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+
+    expect(sent(requests, '/api/host/sprint/preview')).toHaveLength(2);
+    expect(accept()?.element.checked).toBe(false);
+    expect(submit(planner).attributes('disabled')).toBeDefined();
+  });
+
+  it('keeps the answer to the latest preview when an older one arrives after it', async () => {
+    let releaseFirst = () => {};
+    let previews = 0;
+    const { planner } = mountPlanner(
+      board({ candidates: [row(1, 3, { nextSprint: true })] }),
+      (request) => {
+        if (request.path !== '/api/host/sprint/preview') return undefined;
+        previews += 1;
+        const warning = (message: string) =>
+          JSON.stringify({
+            ...PREVIEW,
+            totalPlannedSp: 3,
+            warnings: [{ code: 'capacity-deviation', message }],
+          });
+        if (previews > 1) return jsonResponse(JSON.parse(warning('Latest preview.')));
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            releaseFirst = () => {
+              controller.enqueue(new TextEncoder().encode(warning('Older preview.')));
+              controller.close();
+            };
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'application/json' } });
+      },
+    );
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    await planner.get('input[aria-label="Planned story points of acme/api#1"]').setValue('5');
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    releaseFirst();
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(0);
+    await flushPromises();
+
+    expect(planner.text()).toContain('Latest preview.');
+    expect(planner.text()).not.toContain('Older preview.');
+  });
+
+  it('offers to read the sprints again when KanbAI could not be read', async () => {
+    let reads = 0;
+    const { planner } = mountPlanner(board({ candidates: [row(1, 3)] }), (request) => {
+      if (request.path !== '/api/host/sprint' || reads++ > 0) return undefined;
+      return jsonResponse({ error: { code: 'kanbai-unreachable', message: 'No KanbAI.' } }, 502);
+    });
+    await flushPromises();
+
+    expect(planner.text()).toContain('The sprints could not be read from KanbAI.');
+    const retry = planner.findAll('button').find((button) => button.text() === 'Try again');
+    await retry?.trigger('click');
+    await flushPromises();
+
+    expect(planner.get('h2').text()).toBe('Plan Sprint 3');
+    expect(refsIn(planner, 'backlog')).toEqual(['acme/api#1']);
+  });
+
+  it('marks a negative planned value as invalid', async () => {
+    const { planner } = mountPlanner(board({ candidates: [row(1, 3, { nextSprint: true })] }));
+    await flushPromises();
+
+    const input = planner.get('input[aria-label="Planned story points of acme/api#1"]');
+    await input.setValue('-2');
+
+    expect(input.attributes('aria-invalid')).toBe('true');
+    expect(submit(planner).attributes('disabled')).toBeDefined();
+  });
+
   it('starts nothing while a planned value is not a number', async () => {
     const { planner, requests } = mountPlanner(
       board({ candidates: [row(1, 3, { nextSprint: true })] }),

@@ -56,6 +56,33 @@ describe('KanbAI client', () => {
     });
   });
 
+  it('gives up on an estimate KanbAI does not finish writing, so the room can decide again', async () => {
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation timed out.', 'TimeoutError'));
+        });
+      });
+    const kanbai = createKanbaiClient({ baseUrl: KANBAI, fetch: hanging, estimateTimeoutMs: 20 });
+    const task = {
+      ref: 'acme/api#1',
+      host: 'github.com',
+      path: 'acme/api',
+      number: 1,
+      title: 'Task',
+      url: 'https://github.com/acme/api/issues/1',
+      type: null,
+      priority: 'normal',
+      estimate: null,
+      missingStoryPoints: false,
+    };
+
+    await expect(kanbai.setStoryPoints(task, 3)).rejects.toMatchObject({
+      status: 502,
+      code: 'kanbai-unreachable',
+    });
+  });
+
   it('names the status of an error KanbAI answers without a JSON body', async () => {
     expect(await listingError(unavailable)).toMatchObject({
       status: 503,

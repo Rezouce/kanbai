@@ -473,6 +473,32 @@ describe('kanbai poker', () => {
     ).toMatchObject({ code: 3, error: { code: 'kanbai-unreachable' } });
   });
 
+  it('blames the room, not KanbAI, when the room KanbAI names does not answer', async () => {
+    const kanbaiUrl = 'http://127.0.0.1:4242';
+    const roomUrl = 'http://127.0.0.1:42420';
+    let stderr = '';
+    const code = await runCli(
+      ['poker', 'join', '--local', '--kanbai-url', kanbaiUrl, '--name', 'X', '--json'],
+      {
+        stdout: () => undefined,
+        stderr: (text) => (stderr += text),
+        env: { KANBAI_CONFIG: join(dir, 'config.json') },
+        cwd: dir,
+        fetch: (input) =>
+          (input instanceof Request ? input.url : input.toString()) ===
+          `${kanbaiUrl}/api/poker/invite`
+            ? Promise.resolve(Response.json({ pokerUrl: roomUrl, ticket: 'ticket' }))
+            : Promise.reject(new TypeError('fetch failed')),
+      },
+    );
+
+    expect(code).toBe(3);
+    expect((JSON.parse(stderr) as CliErrorOutput).error).toMatchObject({
+      code: 'poker-unreachable',
+      details: { url: roomUrl },
+    });
+  });
+
   it('says room-closed, not not-seated, once the facilitator ended the session', async () => {
     const { failure, host, sit, env } = await setup();
     await sit('--name', 'Claude', '--ai');

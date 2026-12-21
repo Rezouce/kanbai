@@ -299,8 +299,9 @@ asks `POST /api/sprints/preview` on every change, shows what keeps a task out an
 to accept, then starts the sprint with `POST /api/sprints`, the planned SP as typed (the
 estimate by default). While a sprint is active, it starts from the sprint's tasks
 (`GET /api/sprints/active`); Apply sends each addition and removal to
-`POST`/`DELETE /api/sprints/active/tasks`, after checking that the sprint is still the active one
-(409 `sprint-changed`). An added task joins as Not planned; a closed task stays in its sprint;
+`POST`/`DELETE /api/sprints/active/tasks`, checking before each one that the sprint is still the
+active one: 409 `sprint-changed` with nothing written when it changed before the first, the rest
+refused when it changed half way. An added task joins as Not planned; a closed task stays in its sprint;
 a refused change stays staged under KanbAI's message. A start that stops half way
 (502 `sprint-start-incomplete`) keeps what it wrote; the room remembers its sprint and tasks in
 memory, and the planner then opens as `Finish starting Sprint N` with the same tasks and planned

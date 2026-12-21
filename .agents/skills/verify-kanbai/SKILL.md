@@ -64,7 +64,8 @@ Read it, pick the feature your change touches, and follow its recipe.
      the local build, on the fake forge with the run's seed and configuration. It builds the image
      from the checkout (minutes the first time) under names of the run's own: compose project,
      containers `kanbai-verify-<run>-{kanbai,poker}` and image `kanbai-verify-<run>:latest`, so the
-     user's `kanbai` containers and `kanbai:local` image are left alone. `docker-up.sh` is not
+     user's `kanbai` containers and `kanbai:local` image are left alone. The run id may then only
+     hold lowercase letters, digits, `_` and `-`. `docker-up.sh` is not
      used: its launcher mounts the user's KanbAI configuration folder and reads real forge tokens.
      The run mounts a configuration folder of its own (`KANBAI_CONFIG_DIR`) instead. As in
      compose, KanbAI is published on the loopback and the room on every interface. The state
@@ -86,12 +87,12 @@ Run it after launch and after a failed drive. It leaves the room and forge state
 
 It checks that the process started by this run is alive, `/api/health` answers `mode: fake`,
 `/api/me` answers `alice` for every followed host, `/backlog` serves the web app, no file under
-`packages/{core,forges,server,web,cli}/src` changed after the build, and `HEAD` is the commit
+`packages/*/src` changed after the build, and `HEAD` is the commit
 the run launched on. With `--poker` it also checks that the room's process is alive, its
 `/api/health` answers, it serves its web app, an anonymous visitor has no host session, and KanbAI
 issues a launch redirect to the room. Doctor discards that ticket. The poker journeys
 exercise redemption through the sidebar. Doctor also checks that KanbAI's
-`/api/health` returns its URL as `pokerUrl`, and no file under `packages/poker-{server,web}/src`
+`/api/health` returns its URL as `pokerUrl`, and no file under `packages/*/src`
 changed after the poker build. With `--docker` it checks both containers are running (KanbAI
 healthy) and no source changed after the image was built, in place of the pids and build
 dates, then the LAN: from this machine's first non-loopback IPv4 address (`lanIp`) the room's

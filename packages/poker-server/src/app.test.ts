@@ -62,6 +62,8 @@ const seed = (issues: readonly FakeIssueSeed[] = []): FakeForgeSeed => ({
 async function setup(
   options: {
     beforeWrite?: (room: Room) => void;
+    /** Answers a KanbAI request in place of KanbAI, which `answer` still reaches. */
+    intercept?: (request: string, answer: () => Promise<Response>) => Promise<Response>;
     disconnectGraceMs?: number;
     now?: () => number;
     issues?: readonly FakeIssueSeed[];
@@ -93,11 +95,13 @@ async function setup(
     baseUrl: KANBAI,
     fetch: (input, init) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      requests.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`);
+      const request = `${init?.method ?? 'GET'} ${new URL(url).pathname}`;
+      requests.push(request);
       const write =
         init?.method !== undefined && init.method !== 'GET' && !url.endsWith('/refresh');
       if (write) options.beforeWrite?.(room);
-      return Promise.resolve(kanbaiApp.request(input, init));
+      const answer = () => Promise.resolve(kanbaiApp.request(input, init));
+      return options.intercept === undefined ? answer() : options.intercept(request, answer);
     },
   });
   const room = new Room({
@@ -1389,6 +1393,42 @@ describe('poker app', () => {
       ]);
       expect(answer.refused[0]?.message).toMatch(/story points/i);
       expect((await forge.getIssue('acme/api', 1)).milestone).toBeNull();
+    });
+
+    it('stops applying when the active sprint changes half way, and reports the rest as refused', async () => {
+      const FOURTH: FakeIssueSeed = { ...ESTIMATED, number: 4, title: 'Import from CSV' };
+      let added = 0;
+      const { host, forge } = await setup({
+        issues: [ESTIMATED, THIRD, FOURTH],
+        intercept: async (request, answer) => {
+          const response = await answer();
+          if (request === 'POST /api/sprints/active/tasks') added += 1;
+          if (request !== 'GET /api/sprints' || added === 0) return response;
+          const sprints = (await response.json()) as Record<string, unknown>;
+          return Response.json({ ...sprints, activeSprint: 2 });
+        },
+      });
+      await host('/api/host/sprint/start', { tasks: [sprintTask(2, 5)], confirmations: [] });
+
+      const applied = await host('/api/host/sprint/apply', {
+        sprint: 1,
+        add: [taskRef(3), taskRef(4)],
+        remove: [],
+      });
+
+      expect(applied.status).toBe(200);
+      expect(await applied.json()).toEqual({
+        applied: [{ ref: 'acme/api#3', change: 'add' }],
+        refused: [
+          {
+            ref: 'acme/api#4',
+            change: 'add',
+            message: 'The active sprint changed in KanbAI: this change was not made.',
+          },
+        ],
+      });
+      expect((await forge.getIssue('acme/api', 3)).milestone).toBe('Sprint 1');
+      expect((await forge.getIssue('acme/api', 4)).milestone).toBeNull();
     });
 
     it('refuses changes meant for another sprint than the active one', async () => {

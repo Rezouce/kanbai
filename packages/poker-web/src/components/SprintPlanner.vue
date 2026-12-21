@@ -35,6 +35,7 @@ const refusals = ref(new Map<string, string>());
 const preview = ref<SprintPreview | null>(null);
 const checking = ref(false);
 const warningsAccepted = ref(false);
+const loadFailed = ref(false);
 const busy = ref(false);
 const search = ref('');
 const estimatedNowOnly = ref(false);
@@ -74,9 +75,9 @@ const plannedSp = computed(() => {
   }
   return read;
 });
-const invalidPlanned = computed(() =>
-  [...plannedSp.value.values()].some((value) => value === undefined || (value ?? 0) < 0),
-);
+const isInvalidPlanned = (value: number | null | undefined) =>
+  value === undefined || (value ?? 0) < 0;
+const invalidPlanned = computed(() => [...plannedSp.value.values()].some(isInvalidPlanned));
 const total = computed(() =>
   starting.value
     ? [...plannedSp.value.values()].reduce<number>((sum, value) => sum + (value ?? 0), 0)
@@ -115,6 +116,7 @@ onMounted(() => {
 onBeforeUnmount(() => clearTimeout(previewTimer));
 
 watch([inSprint, plannedText], () => {
+  warningsAccepted.value = false;
   if (starting.value) schedulePreview();
 });
 
@@ -124,8 +126,10 @@ async function readBoard(): Promise<SprintBoard | null> {
 }
 
 async function load() {
+  loadFailed.value = false;
   const read = await readBoard();
-  if (read !== null) adopt(read);
+  if (read === null) loadFailed.value = true;
+  else adopt(read);
 }
 
 function adopt(read: SprintBoard) {
@@ -139,7 +143,6 @@ function adopt(read: SprintBoard) {
     }),
   );
   preview.value = null;
-  warningsAccepted.value = false;
 }
 
 function resumeOf(): { resume?: number } {
@@ -172,7 +175,6 @@ async function move(row: SprintRow) {
   if (joins) next.add(row.ref);
   else next.delete(row.ref);
   inSprint.value = next;
-  warningsAccepted.value = false;
   const refused = new Map(refusals.value);
   refused.delete(row.ref);
   refusals.value = refused;
@@ -228,9 +230,10 @@ function schedulePreview() {
       const answer = await room.host((api) =>
         api.sprint.preview.$post({ json: { tasks, ...resumeOf() } }),
       );
+      const read = answer === null ? null : await answer.json();
       if (request !== previewRequest) return;
       checking.value = false;
-      preview.value = answer === null ? null : await answer.json();
+      preview.value = read;
     })();
   }, PREVIEW_DELAY_MS);
 }
@@ -327,7 +330,17 @@ function close() {
       <div class="min-w-0 flex-1">
         <h2 id="sprint-planner-title" class="text-base font-semibold">{{ title }}</h2>
         <p class="text-xs text-text-secondary">
-          <template v-if="board === null">Reading the sprints from KanbAI…</template>
+          <template v-if="board === null && loadFailed">
+            The sprints could not be read from KanbAI.
+            <button
+              type="button"
+              class="cursor-pointer font-medium text-accent-text underline"
+              @click="load"
+            >
+              Try again
+            </button>
+          </template>
+          <template v-else-if="board === null">Reading the sprints from KanbAI…</template>
           <template v-else-if="mode === 'start'">
             No sprint is running. Move the tasks of the next sprint to the right, then start it.
           </template>
@@ -437,7 +450,7 @@ function close() {
             :change="changeOf(row)"
             :estimated-now="estimatedNow.has(row.ref)"
             :planned="starting ? (plannedText.get(row.ref) ?? '') : null"
-            :planned-invalid="plannedSp.get(row.ref) === undefined"
+            :planned-invalid="isInvalidPlanned(plannedSp.get(row.ref))"
             @move="move(row)"
             @planned="setPlanned(row, $event)"
             @drag="dragging = { ref: row.ref, from: 'sprint' }"

@@ -52,8 +52,8 @@ export function lanAddresses(): string[] {
 export function portFromEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim() || String(fallback);
   const port = Number(raw);
-  if (!/^\d+$/.test(raw) || port > 65535) {
-    throw new Error(`${name} must be a port from 0 to 65535, got "${raw}".`);
+  if (!/^\d+$/.test(raw) || port < 1 || port > 65535) {
+    throw new Error(`${name} must be a port from 1 to 65535, got "${raw}".`);
   }
   return port;
 }

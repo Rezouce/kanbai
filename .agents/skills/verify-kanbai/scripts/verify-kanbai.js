@@ -24,13 +24,12 @@ const BIN = join(REPO_ROOT, 'packages/cli/dist/bin.js');
 const WEB_INDEX = join(REPO_ROOT, 'packages/cli/dist/web/index.html');
 const BASIC_SEED = join(REPO_ROOT, 'packages/core/test/fixtures/basic-seed.json');
 const E2E_SEEDS = join(REPO_ROOT, 'e2e/tests/seeds.ts');
-const SOURCE_DIRS = ['core', 'forges', 'server', 'web', 'cli'].map((name) =>
-  join(REPO_ROOT, 'packages', name, 'src'),
-);
+// Every package: the CLI bundles the web app, the shared packages and the room's protocol.
+const SOURCE_DIRS = readdirSync(join(REPO_ROOT, 'packages'))
+  .map((name) => join(REPO_ROOT, 'packages', name, 'src'))
+  .filter((dir) => existsSync(dir));
 const POKER_MAIN = join(REPO_ROOT, 'packages/poker-server/dist/main.js');
 const POKER_WEB_INDEX = join(REPO_ROOT, 'packages/poker-web/dist/index.html');
-const POKER_SERVER_SRC = join(REPO_ROOT, 'packages/poker-server/src');
-const POKER_WEB_SRC = join(REPO_ROOT, 'packages/poker-web/src');
 const COMPOSE_FILE = join(REPO_ROOT, 'compose.yaml');
 const DOCKER_TIMEOUT_MS = 15 * 60_000;
 const ROOT = resolve(process.env.KANBAI_VERIFY_ROOT ?? join(tmpdir(), 'kanbai-verify'));
@@ -130,7 +129,7 @@ async function loadSeed(spec) {
   return { name: resolve(spec), seed: JSON.parse(readFileSync(resolve(spec), 'utf8')) };
 }
 
-function newestSourceChange(dirs = SOURCE_DIRS) {
+function newestSourceChange() {
   let newest = { file: null, mtimeMs: 0 };
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -142,7 +141,7 @@ function newestSourceChange(dirs = SOURCE_DIRS) {
       }
     }
   };
-  dirs.forEach(walk);
+  SOURCE_DIRS.forEach(walk);
   return newest;
 }
 
@@ -246,7 +245,7 @@ async function launchDocker({ run, dirs, seedFile, repoPaths, forge, host }) {
   const pokerPort = await freePort();
   const hostKey = randomBytes(32).toString('hex');
   const lanIp = lanAddress();
-  const name = `kanbai-verify-${run.toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`;
+  const name = `kanbai-verify-${run}`;
   const docker = {
     project: name,
     image: `${name}:latest`,
@@ -317,6 +316,10 @@ async function launch(args) {
       `${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${randomBytes(2).toString('hex')}`,
   );
   if (args.length > 0) fail(`unknown arguments: ${args.join(' ')}`);
+  // Docker names the project, image and containers after the run, and only in lowercase.
+  if (withDocker && !/^[a-z0-9][a-z0-9_-]*$/.test(run)) {
+    fail(`--docker needs a run id of lowercase letters, digits, _ and -, got ${run}`);
+  }
   if (!withDocker && (!existsSync(BIN) || !existsSync(WEB_INDEX))) {
     fail('the build is missing: run `pnpm build` at the repository root first');
   }
@@ -528,18 +531,14 @@ async function doctorPoker(state, check) {
     check('poker reachable', false, String(error));
   }
   if (state.docker) return;
-  const serverBuilt = statSync(POKER_MAIN).mtimeMs;
-  const webBuilt = statSync(POKER_WEB_INDEX).mtimeMs;
-  const stale = [
-    { newest: newestSourceChange([POKER_SERVER_SRC]), built: Math.min(serverBuilt, webBuilt) },
-    { newest: newestSourceChange([POKER_WEB_SRC]), built: webBuilt },
-  ].find(({ newest, built }) => newest.mtimeMs > built);
+  const built = Math.min(statSync(POKER_MAIN).mtimeMs, statSync(POKER_WEB_INDEX).mtimeMs);
+  const newest = newestSourceChange();
   check(
     'poker build fresh',
-    stale === undefined,
-    stale === undefined
-      ? `poker dist built ${new Date(Math.min(serverBuilt, webBuilt)).toISOString()}`
-      : `${stale.newest.file} changed after the build: run pnpm build, then launch a new run`,
+    newest.mtimeMs <= built,
+    newest.mtimeMs <= built
+      ? `poker dist built ${new Date(built).toISOString()}`
+      : `${newest.file} changed after the build: run pnpm build, then launch a new run`,
   );
 }
 
@@ -559,8 +558,7 @@ function checkContainers(docker, check) {
     const ok = status === 'running' || status === 'running healthy';
     check(`container ${container}`, ok, status);
   }
-  const sources = [...SOURCE_DIRS, POKER_SERVER_SRC, POKER_WEB_SRC];
-  const newest = newestSourceChange(sources);
+  const newest = newestSourceChange();
   check(
     'image fresh',
     newest.mtimeMs <= docker.builtAt,

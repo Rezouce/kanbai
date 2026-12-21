@@ -128,11 +128,14 @@ export interface KanbaiClient {
 export interface KanbaiClientOptions {
   readonly baseUrl: string;
   readonly fetch?: typeof fetch;
+  /** How long an estimate write may take: the room refuses other decisions meanwhile. */
+  readonly estimateTimeoutMs?: number;
 }
 
 export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
   const baseUrl = options.baseUrl.replace(/\/+$/, '');
   const fetchFn = options.fetch ?? fetch;
+  const estimateTimeoutMs = options.estimateTimeoutMs ?? 30_000;
 
   async function call(path: string, init: RequestInit = {}): Promise<unknown> {
     let response: Response;
@@ -173,11 +176,13 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body: unknown,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     return call(path, {
       method,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
+      ...(signal === undefined ? {} : { signal }),
     });
   }
 
@@ -201,7 +206,12 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     },
     async setStoryPoints(task, points) {
       const body = taskBodySchema.parse(
-        await write('PUT', taskPath(task, '/story-points'), { storyPoints: points }),
+        await write(
+          'PUT',
+          taskPath(task, '/story-points'),
+          { storyPoints: points },
+          AbortSignal.timeout(estimateTimeoutMs),
+        ),
       );
       return toSummary(body.task);
     },

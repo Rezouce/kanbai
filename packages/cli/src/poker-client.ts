@@ -78,10 +78,10 @@ export async function inviteThroughKanbai(
   }
   const origin = kanbai.origin;
 
-  async function post(url: string, headers: Record<string, string>, body?: unknown) {
+  async function post(base: string, path: string, headers: Record<string, string>, body?: unknown) {
     let response: Response;
     try {
-      response = await fetchFn(url, {
+      response = await fetchFn(`${base}${path}`, {
         method: 'POST',
         redirect: 'error',
         headers: {
@@ -94,13 +94,17 @@ export async function inviteThroughKanbai(
       });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
-      throw new CliError(
-        url.startsWith(origin) ? 'kanbai-unreachable' : 'poker-unreachable',
-        url.startsWith(origin)
-          ? `KanbAI does not answer on ${origin} (${reason}). Start kanbai serve, or give its address with --kanbai-url or KANBAI_URL.`
-          : `The poker room does not answer on ${url} (${reason}). Check that the room runs.`,
-        { url: origin },
-      );
+      throw base === origin
+        ? new CliError(
+            'kanbai-unreachable',
+            `KanbAI does not answer on ${origin} (${reason}). Start kanbai serve, or give its address with --kanbai-url or KANBAI_URL.`,
+            { url: origin },
+          )
+        : new CliError(
+            'poker-unreachable',
+            `The poker room does not answer on ${base} (${reason}). Check that the room runs.`,
+            { url: base },
+          );
     }
     const answer: unknown = await response.json().catch(() => undefined);
     return { response, body: answer };
@@ -123,7 +127,7 @@ export async function inviteThroughKanbai(
     });
   }
 
-  const ticketCall = await post(`${origin}/api/poker/invite`, { origin });
+  const ticketCall = await post(origin, '/api/poker/invite', { origin });
   if (!ticketCall.response.ok)
     refused(ticketCall.body, 'poker-not-configured', ticketCall.response.status, origin);
   const ticket = inviteTicketSchema.safeParse(ticketCall.body);
@@ -137,7 +141,8 @@ export async function inviteThroughKanbai(
   const room = new URL(ticket.data.pokerUrl);
   const url = `${room.origin}${room.pathname.replace(/\/+$/, '')}`;
   const inviteCall = await post(
-    `${url}/api/invite`,
+    url,
+    '/api/invite',
     { [POKER_REQUEST_HEADER]: '1' },
     { ticket: ticket.data.ticket },
   );

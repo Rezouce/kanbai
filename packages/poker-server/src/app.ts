@@ -500,19 +500,30 @@ export function createPokerApp(options: PokerAppOptions) {
     )
     .post('/api/host/sprint/apply', json(sprintChangesSchema), async (c) => {
       const { sprint, add, remove } = c.req.valid('json');
-      if ((await kanbai.activeSprintNumber()) !== sprint) {
-        throw new RoomRefusal(
-          'sprint-changed',
-          'The active sprint changed in KanbAI. Open the sprint planner again.',
-        );
-      }
       const changes: [SprintTaskRef, SprintChange][] = [
         ...remove.map((task): [SprintTaskRef, SprintChange] => [task, 'remove']),
         ...add.map((task): [SprintTaskRef, SprintChange] => [task, 'add']),
       ];
       const applied: SprintApplied['applied'][number][] = [];
       const refused: SprintApplied['refused'][number][] = [];
-      for (const [task, change] of changes) {
+      // KanbAI writes to whichever sprint is active, so each change checks it is still `sprint`.
+      for (const [index, [task, change]] of changes.entries()) {
+        if ((await kanbai.activeSprintNumber()) !== sprint) {
+          if (index === 0) {
+            throw new RoomRefusal(
+              'sprint-changed',
+              'The active sprint changed in KanbAI. Open the sprint planner again.',
+            );
+          }
+          refused.push(
+            ...changes.slice(index).map(([left, leftChange]) => ({
+              ref: left.ref,
+              change: leftChange,
+              message: 'The active sprint changed in KanbAI: this change was not made.',
+            })),
+          );
+          break;
+        }
         try {
           await (change === 'add'
             ? kanbai.addToActiveSprint(task)

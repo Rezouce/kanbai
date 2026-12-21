@@ -62,6 +62,7 @@ would create a second issue; the message says what is left to do on that task.
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `KANBAI_CONFIG`       | Configuration file (the followed repositories). See [architecture.md](architecture.md#user-configuration).              |
 | `KANBAI_TOKEN_<HOST>` | Token for a host, instead of `gh` / `glab`.                                                                             |
+| `KANBAI_DOCKER`       | `1` in the Docker image: tokens come from `KANBAI_TOKEN_<HOST>` only, never from `gh` / `glab`.                         |
 | `KANBAI_FORGE`        | `real` (default) or `fake`.                                                                                             |
 | `KANBAI_FAKE_SEED`    | With `KANBAI_FORGE=fake`: JSON seed of the in-memory fake forge (`FakeForgeSeed`). Writes last as long as the command.  |
 | `KANBAI_POKER_URL`    | `kanbai serve` links the room origin, with `POKER_HOST_KEY` only. Poker commands use the full team link.                |

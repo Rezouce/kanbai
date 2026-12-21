@@ -7,10 +7,16 @@ export interface ForgeTokens {
 }
 
 const FIRST_START_HOST = 'github.com';
+const TOKEN_VARIABLE = /^KANBAI_TOKEN_[A-Z0-9_]+$/;
 
+/**
+ * The tokens of github.com and of each followed host, then every other `KANBAI_TOKEN_<HOST>` set in
+ * `env`: a host that no repository follows yet can be followed from the container.
+ */
 export async function collectForgeTokens(
   config: UserConfig,
   provider: TokenProvider,
+  env: Readonly<Record<string, string | undefined>>,
 ): Promise<ForgeTokens> {
   const targets = new Map<string, { forge: ForgeKind; host: string; followed: boolean }>([
     [
@@ -38,6 +44,10 @@ export async function collectForgeTokens(
       if (!(error instanceof TokenError)) throw error;
       if (followed) warnings.push(error.message);
     }
+  }
+  for (const [name, value] of Object.entries(env)) {
+    const token = value?.trim();
+    if (TOKEN_VARIABLE.test(name) && token && !variables.has(name)) variables.set(name, token);
   }
   return { variables, warnings };
 }

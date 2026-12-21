@@ -206,7 +206,11 @@ the KanbAI configuration are. The launcher starts `compose.yaml` with:
 - a `KANBAI_TOKEN_<HOST>` for github.com and for each forge host followed in that configuration,
   found by `createTokenProvider` of `@kanbai/forges`, as `kanbai serve` finds them: the variable
   when set, else `gh auth token`, or `glab config get token` then `glab auth status --show-token`.
-  The image has neither `gh` nor `glab`. The tokens reach `docker compose` through its
+  Every other `KANBAI_TOKEN_<HOST>` set on the host is passed too, so a repository of a host not
+  followed yet can be followed from the container.
+  The image has neither `gh` nor `glab`, and sets `KANBAI_DOCKER=1`: KanbAI then reads tokens from
+  `KANBAI_TOKEN_<HOST>` only, and a host without one gets the `no-token-variable` reason, with a
+  message that gives the steps on the host. The tokens reach `docker compose` through its
   environment only: `compose.tokens.yaml` in `$XDG_CONFIG_HOME/kanbai-poker` (else
   `~/.config/kanbai-poker`) lists their names.
   A followed host without a token gets a warning. If two hosts use the same token variable,
@@ -220,8 +224,9 @@ the KanbAI configuration are. The launcher starts `compose.yaml` with:
   link-local, Docker, VM and VPN interfaces. With no address, or several, the launcher stops and asks for `POKER_PUBLIC_URL`,
   which must be an `http://` or `https://` origin.
 
-Tokens are read at start only: after following a repository on a new host, run `./docker-up.sh`
-again. Running `docker compose` directly requires `KANBAI_CONFIG_DIR` and the variables above.
+Tokens are read at start only. To follow a repository on a new host, either log in to its CLI
+and run `kanbai repo add <url>` on the host, or set its `KANBAI_TOKEN_<HOST>`; then run
+`./docker-up.sh` again. Running `docker compose` directly requires `KANBAI_CONFIG_DIR` and the variables above.
 
 KanbAI binds `127.0.0.1` inside its container. A `socat` relay listens on the container's address
 and accepts connections from the gateway of the container's network only, the source Docker gives

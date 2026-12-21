@@ -35,7 +35,7 @@ export async function dockerUp(
 
   const realForge = (env.KANBAI_FORGE?.trim() || 'real') === 'real';
   const tokens: ForgeTokens = realForge
-    ? await collectForgeTokens(await readUserConfig(config.file), runtime.tokenProvider)
+    ? await collectForgeTokens(await readUserConfig(config.file), runtime.tokenProvider, env)
     : { variables: new Map(), warnings: [] };
   for (const warning of tokens.warnings) runtime.warn(`warning: ${warning}`);
 

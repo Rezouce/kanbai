@@ -34,7 +34,8 @@ export interface TokenProviderOptions {
 export interface TokenProvider {
   /**
    * Returns the token for a forge host. Order: env `KANBAI_TOKEN_<HOST>`, then the official CLI
-   * (`gh` / `glab`). CLI tokens are cached in memory for the life of the provider.
+   * (`gh` / `glab`), except in Docker (`KANBAI_DOCKER=1`), whose image has neither. CLI tokens are
+   * cached in memory for the life of the provider.
    */
   getToken(forge: ForgeKind, host: string): Promise<string>;
   /** Forgets cached tokens, e.g. after the user logged in again. */
@@ -55,6 +56,7 @@ export function tokenEnvVarName(host: string): string {
 export function createTokenProvider(options: TokenProviderOptions = {}): TokenProvider {
   const execFile: ExecFileLike = options.execFile ?? nodeExecFile;
   const env = options.env ?? process.env;
+  const inDocker = env.KANBAI_DOCKER === '1';
   // A failure is not kept: the user may log in and retry in the same process.
   let tokens = createTimedReads<string>(Infinity);
 
@@ -81,6 +83,9 @@ export function createTokenProvider(options: TokenProviderOptions = {}): TokenPr
       const override = env[tokenEnvVarName(host)]?.trim();
       if (override) {
         return Promise.resolve(override);
+      }
+      if (inDocker) {
+        return Promise.reject(noTokenInDocker(forge, host));
       }
       return tokens.read(`${forge} ${host}`, () => fromCli(forge, host));
     },
@@ -204,6 +209,14 @@ function failOnSpawnError(forge: ForgeKind, host: string, result: CliResult): vo
       { forge, host },
     );
   }
+}
+
+function noTokenInDocker(forge: ForgeKind, host: string): TokenError {
+  return new TokenError(
+    'no-token-variable',
+    `KanbAI runs in Docker and has no token for ${host}. On the host machine, run \`${loginCommand(forge, host)}\` then \`kanbai repo add <url>\` for a repository of ${host}, or set ${tokenEnvVarName(host)}. Then run ./docker-up.sh again.`,
+    { forge, host },
+  );
 }
 
 function notLoggedIn(forge: ForgeKind, host: string): TokenError {

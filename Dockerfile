@@ -41,7 +41,8 @@ socat "TCP-LISTEN:$KANBAI_PORT,bind=$ip,range=$gateway/32,fork,reuseaddr" "TCP:1
 exec node /app/packages/cli/dist/bin.js serve --no-open --port "$KANBAI_PORT" "$@"
 SCRIPT
 
-ENV KANBAI_PORT=4242
+# The image has neither gh nor glab: tokens come from the KANBAI_TOKEN_<HOST> that docker-up.sh passes.
+ENV KANBAI_PORT=4242 KANBAI_DOCKER=1
 EXPOSE 4242
 ENTRYPOINT ["kanbai-docker"]
 

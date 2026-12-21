@@ -7,6 +7,7 @@ import { dockerUp, type DockerUpRuntime } from './docker-up.js';
 
 const GITHUB_TOKEN = 'gho_githubT0k3nValue1234567890';
 const GITLAB_TOKEN = 'glpat-gitlabT0k3nValue12345';
+const OTHER_TOKEN = 'glpat-otherT0k3nValue123456';
 
 let home: string;
 beforeEach(async () => {
@@ -132,6 +133,31 @@ describe('dockerUp', () => {
       expect(printed).not.toContain(secret);
     }
     expect(output).toContain('Scrum poker (LAN): http://192.168.1.20:4343');
+  });
+
+  it('lists a KANBAI_TOKEN_<HOST> of the host for the container, before its host is followed', async () => {
+    const configDir = path.join(home, '.cfg', 'kanbai');
+    await followRepos(configDir);
+    const { runtime, options, runs } = harness(
+      { ...configHomeEnv(path.join(home, '.cfg')), KANBAI_TOKEN_GIT_OTHER_COM: OTHER_TOKEN },
+      { 'github.com': GITHUB_TOKEN, 'gitlab.example.com': GITLAB_TOKEN },
+    );
+
+    await expect(dockerUp(options, runtime)).resolves.toBe(0);
+
+    expect(runs[0]?.env.KANBAI_TOKEN_GIT_OTHER_COM).toBe(OTHER_TOKEN);
+    const override = await readFile(path.join(options.stateDir, 'compose.tokens.yaml'), 'utf8');
+    expect(JSON.parse(override)).toEqual({
+      services: {
+        kanbai: {
+          environment: [
+            'KANBAI_TOKEN_GITHUB_COM',
+            'KANBAI_TOKEN_GITLAB_EXAMPLE_COM',
+            'KANBAI_TOKEN_GIT_OTHER_COM',
+          ],
+        },
+      },
+    });
   });
 
   it('reads the hosts of the folder KANBAI_CONFIG_DIR names, the one it mounts', async () => {

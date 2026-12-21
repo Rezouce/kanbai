@@ -69,13 +69,16 @@ const sprintPreviewSchema = z.object({
   canStart: z.boolean(),
 });
 const sprintStartedSchema = z.object({ sprint: z.number(), totalPlannedSp: z.number() });
-const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+const errorSchema = z.object({
+  error: z.object({ code: z.string(), message: z.string(), details: z.unknown() }),
+});
 
 export class KanbaiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly details: unknown = undefined,
   ) {
     super(message);
   }
@@ -104,13 +107,18 @@ export interface KanbaiClient {
   editContent(task: TaskSummary, edit: ContentEdit): Promise<void>;
   setType(task: TaskSummary, type: string): Promise<void>;
   setPriority(task: TaskSummary, priority: string): Promise<void>;
-  sprintBoard(): Promise<SprintBoard>;
+  sprintBoard(): Promise<Omit<SprintBoard, 'interrupted'>>;
   activeSprintNumber(): Promise<number | null>;
-  previewSprint(tasks: readonly SprintTask[]): Promise<SprintPreview>;
-  /** Starts the next sprint; `confirmations` are the codes of the preview warnings accepted. */
+  /** `resume` checks the finishing of an interrupted start of that sprint. */
+  previewSprint(tasks: readonly SprintTask[], resume?: number): Promise<SprintPreview>;
+  /**
+   * Starts the next sprint, or with `resume` finishes an interrupted start of that sprint.
+   * `confirmations` are the codes of the preview warnings accepted.
+   */
   startSprint(
     tasks: readonly SprintTask[],
     confirmations: readonly string[],
+    resume?: number,
   ): Promise<SprintStarted>;
   /** Adds the task to the active sprint, Not planned unless it was taken out of it before. */
   addToActiveSprint(task: SprintTaskRef): Promise<void>;
@@ -141,7 +149,12 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     if (!response.ok) {
       const error = errorSchema.safeParse(body);
       throw error.success
-        ? new KanbaiError(response.status, error.data.error.code, error.data.error.message)
+        ? new KanbaiError(
+            response.status,
+            error.data.error.code,
+            error.data.error.message,
+            error.data.error.details,
+          )
         : new KanbaiError(
             response.status,
             'kanbai-error',
@@ -230,9 +243,12 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     async activeSprintNumber() {
       return sprintsSchema.parse(await call('/api/sprints')).activeSprint;
     },
-    async previewSprint(tasks) {
+    async previewSprint(tasks, resume) {
       const body = sprintPreviewSchema.parse(
-        await write('POST', '/api/sprints/preview', { selections: tasks.map(selection) }),
+        await write('POST', '/api/sprints/preview', {
+          selections: tasks.map(selection),
+          ...(resume === undefined ? {} : { resume }),
+        }),
       );
       return {
         sprint: body.sprint,
@@ -249,11 +265,12 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
         canStart: body.canStart,
       };
     },
-    async startSprint(tasks, confirmations) {
+    async startSprint(tasks, confirmations, resume) {
       return sprintStartedSchema.parse(
         await write('POST', '/api/sprints', {
           selections: tasks.map(selection),
           confirmations,
+          ...(resume === undefined ? {} : { resume }),
         }),
       );
     },

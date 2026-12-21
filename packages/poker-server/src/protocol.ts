@@ -322,6 +322,15 @@ export interface SprintBoard {
   readonly candidates: readonly SprintRow[];
   /** Planned Done SP of the last closed sprints, most recent first. */
   readonly capacity: readonly { readonly sprint: number; readonly plannedDoneSp: number }[];
+  /**
+   * A start from this room that stopped half way and can still be finished: start again with
+   * these tasks and `resume: number`. Null when there is none.
+   */
+  readonly interrupted: {
+    readonly number: number;
+    readonly name: string;
+    readonly tasks: readonly Pick<SprintTask, 'ref' | 'plannedSp'>[];
+  } | null;
 }
 
 export interface SprintMessage {

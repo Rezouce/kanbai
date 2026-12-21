@@ -16,6 +16,7 @@ import {
   isLocked,
   planChanges,
   planMode,
+  plannedSprint,
 } from '../sprintPlan.js';
 import { toast } from '../toasts.js';
 import PokerIcon from './PokerIcon.vue';
@@ -44,6 +45,10 @@ let previewRequest = 0;
 let previewTimer: ReturnType<typeof setTimeout> | undefined;
 
 const mode = computed(() => (board.value === null ? null : planMode(board.value)));
+const starting = computed(() => mode.value === 'start' || mode.value === 'resume');
+const sprintName = computed(() =>
+  board.value === null ? 'Sprint' : plannedSprint(board.value).name,
+);
 const rows = computed(() => (board.value === null ? [] : boardRows(board.value)));
 const estimatedNow = computed(
   () => new Set((room.snapshot.value?.decisions ?? []).map((decision) => decision.task.ref)),
@@ -73,7 +78,7 @@ const invalidPlanned = computed(() =>
   [...plannedSp.value.values()].some((value) => value === undefined || (value ?? 0) < 0),
 );
 const total = computed(() =>
-  mode.value === 'start'
+  starting.value
     ? [...plannedSp.value.values()].reduce<number>((sum, value) => sum + (value ?? 0), 0)
     : sprintRows.value.reduce((sum, row) => sum + (row.estimate ?? 0), 0),
 );
@@ -87,8 +92,9 @@ const problems = computed(
   () => new Map((preview.value?.problems ?? []).map((problem) => [problem.ref, problem.messages])),
 );
 const title = computed(() => {
-  if (board.value === null) return 'Sprint';
-  return board.value.active === null ? `Plan ${board.value.next.name}` : board.value.active.name;
+  if (mode.value === 'start') return `Plan ${sprintName.value}`;
+  if (mode.value === 'resume') return `Finish starting ${sprintName.value}`;
+  return sprintName.value;
 });
 const canSubmit = computed(() => {
   if (busy.value || board.value === null) return false;
@@ -109,18 +115,36 @@ onMounted(() => {
 onBeforeUnmount(() => clearTimeout(previewTimer));
 
 watch([inSprint, plannedText], () => {
-  if (mode.value === 'start') schedulePreview();
+  if (starting.value) schedulePreview();
 });
 
-async function load() {
+async function readBoard(): Promise<SprintBoard | null> {
   const answer = await room.host((api) => api.sprint.$get());
-  if (answer === null) return;
-  const read = await answer.json();
+  return answer === null ? null : await answer.json();
+}
+
+async function load() {
+  const read = await readBoard();
+  if (read !== null) adopt(read);
+}
+
+function adopt(read: SprintBoard) {
   board.value = read;
   inSprint.value = initialPlan(read);
+  const planned = new Map(read.interrupted?.tasks.map((task) => [task.ref, task.plannedSp]));
   plannedText.value = new Map(
-    boardRows(read).map((row) => [row.ref, row.estimate === null ? '' : String(row.estimate)]),
+    boardRows(read).map((row) => {
+      const points = planned.has(row.ref) ? (planned.get(row.ref) ?? null) : row.estimate;
+      return [row.ref, points === null ? '' : String(points)];
+    }),
   );
+  preview.value = null;
+  warningsAccepted.value = false;
+}
+
+function resumeOf(): { resume?: number } {
+  const interrupted = board.value?.interrupted ?? null;
+  return interrupted === null ? {} : { resume: interrupted.number };
 }
 
 function messagesOf(row: SprintRow): readonly string[] {
@@ -201,7 +225,9 @@ function schedulePreview() {
   previewTimer = setTimeout(() => {
     void (async () => {
       const tasks = selection();
-      const answer = await room.host((api) => api.sprint.preview.$post({ json: { tasks } }));
+      const answer = await room.host((api) =>
+        api.sprint.preview.$post({ json: { tasks, ...resumeOf() } }),
+      );
       if (request !== previewRequest) return;
       checking.value = false;
       preview.value = answer === null ? null : await answer.json();
@@ -214,7 +240,7 @@ async function submit() {
   const { active } = board.value;
   busy.value = true;
   try {
-    await (active === null ? start() : apply(active));
+    await (mode.value === 'update' && active !== null ? apply(active) : start());
   } finally {
     busy.value = false;
   }
@@ -223,10 +249,12 @@ async function submit() {
 async function start() {
   const confirmations = (preview.value?.warnings ?? []).map((warning) => warning.code);
   const answer = await room.host((api) =>
-    api.sprint.start.$post({ json: { tasks: selection(), confirmations } }),
+    api.sprint.start.$post({ json: { tasks: selection(), confirmations, ...resumeOf() } }),
   );
   if (answer === null) {
-    schedulePreview();
+    const read = await readBoard();
+    if (read?.interrupted) adopt(read);
+    else schedulePreview();
     return;
   }
   const started = await answer.json();
@@ -302,6 +330,10 @@ function close() {
           <template v-if="board === null">Reading the sprints from KanbAI…</template>
           <template v-else-if="mode === 'start'">
             No sprint is running. Move the tasks of the next sprint to the right, then start it.
+          </template>
+          <template v-else-if="mode === 'resume'">
+            The start of {{ sprintName }} stopped half way. What KanbAI wrote stays: start it again
+            with the same tasks to finish it.
           </template>
           <template v-else>
             Move tasks in or out of the running sprint. Nothing changes in KanbAI before Apply;
@@ -388,7 +420,7 @@ function close() {
       >
         <div class="flex items-baseline justify-between gap-2">
           <h3 class="text-sm font-semibold">
-            {{ board.active === null ? board.next.name : board.active.name }}
+            {{ sprintName }}
           </h3>
           <span class="text-xs text-text-muted">
             {{ sprintRows.length }} {{ sprintRows.length === 1 ? 'task' : 'tasks' }}
@@ -404,7 +436,7 @@ function close() {
             :movable="movable(row)"
             :change="changeOf(row)"
             :estimated-now="estimatedNow.has(row.ref)"
-            :planned="mode === 'start' ? (plannedText.get(row.ref) ?? '') : null"
+            :planned="starting ? (plannedText.get(row.ref) ?? '') : null"
             :planned-invalid="plannedSp.get(row.ref) === undefined"
             @move="move(row)"
             @planned="setPlanned(row, $event)"
@@ -419,9 +451,7 @@ function close() {
         </ul>
         <div class="flex flex-col gap-1 border-t border-border pt-2 text-xs">
           <p class="flex items-baseline justify-between">
-            <span class="font-semibold">{{
-              mode === 'start' ? 'Total planned' : 'Total estimated'
-            }}</span>
+            <span class="font-semibold">{{ starting ? 'Total planned' : 'Total estimated' }}</span>
             <span class="tabular-nums">
               <span v-if="checking" class="mr-2 text-text-muted">Checking…</span>
               <strong class="text-sm" data-sprint-total>{{ pointsLabel(total) }}</strong> SP
@@ -454,7 +484,7 @@ function close() {
         {{ error.message }}
       </p>
       <div
-        v-if="mode === 'start' && (preview?.warnings.length ?? 0) > 0"
+        v-if="starting && (preview?.warnings.length ?? 0) > 0"
         class="flex flex-col gap-1 rounded-control bg-warning-soft px-3 py-2 text-xs text-warning-text"
         role="status"
       >
@@ -488,8 +518,10 @@ function close() {
         >
           {{
             mode === 'start'
-              ? `Start ${board.next.name}`
-              : `Apply ${String(changeCount)} ${changeCount === 1 ? 'change' : 'changes'}`
+              ? `Start ${sprintName}`
+              : mode === 'resume'
+                ? `Finish starting ${sprintName}`
+                : `Apply ${String(changeCount)} ${changeCount === 1 ? 'change' : 'changes'}`
           }}
         </button>
       </div>

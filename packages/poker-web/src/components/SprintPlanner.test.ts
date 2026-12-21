@@ -40,6 +40,7 @@ function board(extra: Partial<SprintBoard> = {}): SprintBoard {
       { sprint: 2, plannedDoneSp: 8 },
       { sprint: 1, plannedDoneSp: 6 },
     ],
+    interrupted: null,
     ...extra,
   };
 }
@@ -176,6 +177,80 @@ describe('SprintPlanner', () => {
 
     expect(sent(requests, '/api/host/sprint/start')).toEqual([
       { tasks, confirmations: ['capacity-deviation'] },
+    ]);
+    expect(toasts.value.map((item) => item.message)).toEqual(['Sprint 3 started: 7 SP.']);
+    expect(planner.emitted('close')).toHaveLength(1);
+  });
+
+  it('offers to finish a start that stopped half way, with the same tasks and planned points', async () => {
+    const first = row(1, 3, { nextSprint: true });
+    const second = row(2, 5);
+    const interrupted = board({
+      active: { number: 3, name: 'Sprint 3' },
+      members: [{ ...first, planned: false }],
+      candidates: [second],
+      interrupted: {
+        number: 3,
+        name: 'Sprint 3',
+        tasks: [
+          { ref: 'acme/api#1', plannedSp: 3 },
+          { ref: 'acme/api#2', plannedSp: 4 },
+        ],
+      },
+    });
+    let reads = 0;
+    let starts = 0;
+    const { planner, requests } = mountPlanner(
+      board({ candidates: [first, second] }),
+      (request) => {
+        if (request.path === '/api/host/sprint' && reads++ > 0) return jsonResponse(interrupted);
+        if (request.path === '/api/host/sprint/preview') {
+          return jsonResponse({ ...PREVIEW, totalPlannedSp: 7, warnings: [] });
+        }
+        if (request.path !== '/api/host/sprint/start') return undefined;
+        return starts++ === 0
+          ? jsonResponse(
+              {
+                error: {
+                  code: 'sprint-start-incomplete',
+                  message: 'Sprint 3 was only partly started.',
+                },
+              },
+              502,
+            )
+          : jsonResponse({ sprint: 3, totalPlannedSp: 7 }, 201);
+      },
+    );
+    await flushPromises();
+    await button(planner, 'Add acme/api#2 to the sprint').trigger('click');
+    await planner.get('input[aria-label="Planned story points of acme/api#2"]').setValue('4');
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    await submit(planner).trigger('click');
+    await flushPromises();
+
+    expect(planner.emitted('close')).toBeUndefined();
+    expect(planner.get('h2').text()).toBe('Finish starting Sprint 3');
+    expect(refsIn(planner, 'sprint')).toEqual(['acme/api#1', 'acme/api#2']);
+    expect(
+      planner.get<HTMLInputElement>('input[aria-label="Planned story points of acme/api#2"]')
+        .element.value,
+    ).toBe('4');
+    expect(submit(planner).text()).toBe('Finish starting Sprint 3');
+
+    await vi.advanceTimersByTimeAsync(300);
+    await flushPromises();
+    const tasks = [
+      { ref: 'acme/api#1', host: 'github.com', path: 'acme/api', number: 1, plannedSp: 3 },
+      { ref: 'acme/api#2', host: 'github.com', path: 'acme/api', number: 2, plannedSp: 4 },
+    ];
+    expect(sent(requests, '/api/host/sprint/preview').at(-1)).toEqual({ tasks, resume: 3 });
+    await submit(planner).trigger('click');
+    await flushPromises();
+
+    expect(sent(requests, '/api/host/sprint/start')).toEqual([
+      { tasks, confirmations: [] },
+      { tasks, confirmations: [], resume: 3 },
     ]);
     expect(toasts.value.map((item) => item.message)).toEqual(['Sprint 3 started: 7 SP.']);
     expect(planner.emitted('close')).toHaveLength(1);

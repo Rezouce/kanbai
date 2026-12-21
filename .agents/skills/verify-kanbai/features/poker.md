@@ -25,7 +25,8 @@ sprint` / `Take <ref> out of the sprint`, and a row also drags onto the other re
   and starts with `Start Sprint N` once KanbAI's warnings are accepted (`Start anyway`). While a
   sprint is active, it stages changes (`[data-plan-changes]`) and `Apply N changes` adds (Not
   planned) and takes out tasks; a closed task cannot move. A refused change stays staged under
-  KanbAI's message.
+  KanbAI's message. After a start that stopped half way, it opens as `Finish starting Sprint N`
+  with the tasks of that start and finishes it with the same button.
 - `poker-fun` throws an item at a seat (the alarm clock nudges someone who has not voted) and floats an emote.
 - `poker-interactions` is the facilitator's **Emotes and throws** select: `On`, `Off for 5
 minutes`, `Off for 15 minutes` or `Off`. While they are off, players read `The facilitator

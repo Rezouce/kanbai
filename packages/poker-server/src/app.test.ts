@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import {
+  ForgeError,
   formatIssueBody,
   type FakeForgeSeed,
   type FakeIssueSeed,
@@ -173,6 +174,7 @@ async function setup(
   if (forge === undefined) throw new Error('The fake services have no fake forge.');
   return {
     app,
+    kanbaiApp,
     room,
     send,
     host,
@@ -1406,6 +1408,82 @@ describe('poker app', () => {
       expect(refused.status).toBe(409);
       expect(await refused.json()).toMatchObject({ error: { code: 'sprint-changed' } });
       expect((await forge.getIssue('acme/api', 3)).milestone).toBeNull();
+    });
+
+    it('finishes a start that stopped half way with the tasks it was given', async () => {
+      const { app, host, hostCookie, forge } = await setup({ issues: [ESTIMATED, THIRD] });
+      const tasks = [sprintTask(2, 5), sprintTask(3, 4)];
+      vi.spyOn(forge, 'createComment').mockRejectedValueOnce(
+        new ForgeError('GitHub is down.', { forge: 'github', host: 'github.com', status: 503 }),
+      );
+
+      const failed = await host('/api/host/sprint/start', { tasks, confirmations: [] });
+      expect(failed.status).toBe(502);
+      expect(await failed.json()).toMatchObject({ error: { code: 'sprint-start-incomplete' } });
+      const interrupted = await board(app, hostCookie);
+      expect(interrupted.active).toEqual({ number: 1, name: 'Sprint 1' });
+      expect(interrupted.interrupted).toEqual({
+        number: 1,
+        name: 'Sprint 1',
+        tasks: [
+          { ref: 'acme/api#2', plannedSp: 5 },
+          { ref: 'acme/api#3', plannedSp: 4 },
+        ],
+      });
+
+      const plain = (await (
+        await host('/api/host/sprint/preview', { tasks })
+      ).json()) as SprintPreview;
+      const resumed = (await (
+        await host('/api/host/sprint/preview', { tasks, resume: 1 })
+      ).json()) as SprintPreview;
+      expect(plain.errors.map((error) => error.code)).toEqual(['active-sprint-exists']);
+      expect(resumed).toMatchObject({ sprint: 1, errors: [], canStart: true });
+
+      const finished = await host('/api/host/sprint/start', {
+        tasks,
+        confirmations: [],
+        resume: 1,
+      });
+      expect(finished.status).toBe(201);
+      const after = await board(app, hostCookie);
+      expect(after.interrupted).toBeNull();
+      expect(after.members.map((row) => [row.ref, row.planned])).toEqual([
+        ['acme/api#2', true],
+        ['acme/api#3', true],
+      ]);
+      expect((await forge.getIssue('acme/api', 3)).milestone).toBe('Sprint 1');
+    });
+
+    it('forgets an interrupted start once its sprint is no longer the one to start or finish', async () => {
+      const { app, kanbaiApp, host, hostCookie, forge } = await setup({ issues: [ESTIMATED] });
+      vi.spyOn(forge, 'createComment').mockRejectedValueOnce(
+        new ForgeError('GitHub is down.', { forge: 'github', host: 'github.com', status: 503 }),
+      );
+      await host('/api/host/sprint/start', { tasks: [sprintTask(2, 5)], confirmations: [] });
+      expect((await board(app, hostCookie)).interrupted?.number).toBe(1);
+
+      const closed = await kanbaiApp.request(`${KANBAI}/api/sprints/active/close`, {
+        method: 'POST',
+        headers: { origin: KANBAI, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          sprint: 1,
+          entries: [
+            {
+              repo: { host: 'github.com', path: 'acme/api' },
+              number: 2,
+              doneSp: 0,
+              remainingSp: 5,
+            },
+          ],
+        }),
+      });
+      expect(closed.status).toBe(200);
+
+      const read = await board(app, hostCookie);
+      expect(read.active).toBeNull();
+      expect(read.next.number).toBe(2);
+      expect(read.interrupted).toBeNull();
     });
 
     it('keeps the sprint to the facilitator', async () => {

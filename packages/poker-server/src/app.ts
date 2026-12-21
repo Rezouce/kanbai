@@ -35,6 +35,7 @@ import {
   type SprintChange,
   type SprintPreview,
   type SprintStarted,
+  type SprintTask,
   type SprintTaskRef,
   type TaskSummary,
 } from './protocol.js';
@@ -76,13 +77,15 @@ const sprintTaskRefSchema = taskSchema.pick({ ref: true, host: true, path: true,
 const sprintTasksSchema = z
   .array(sprintTaskRefSchema.extend({ plannedSp: z.number().min(0).max(1000).nullable() }))
   .max(MAX_SPRINT_TASKS);
+const sprintNumberSchema = z.number().int().positive();
 const sprintChangesSchema = z
   .object({
-    sprint: z.number().int().positive(),
+    sprint: sprintNumberSchema,
     add: z.array(sprintTaskRefSchema).max(MAX_SPRINT_TASKS),
     remove: z.array(sprintTaskRefSchema).max(MAX_SPRINT_TASKS),
   })
   .refine((body) => body.add.length + body.remove.length > 0);
+const incompleteStartSchema = z.object({ sprint: sprintNumberSchema });
 
 const interactionsSchema = z
   .object({
@@ -141,6 +144,7 @@ export function createPokerApp(options: PokerAppOptions) {
   let detailsRequest = 0;
   let deciding = false;
   let detailsRef: string | null = null;
+  let interruptedStart: { sprint: number; tasks: readonly SprintTask[] } | null = null;
 
   async function loadDetails({ fresh = false } = {}): Promise<void> {
     const request = ++detailsRequest;
@@ -450,9 +454,25 @@ export function createPokerApp(options: PokerAppOptions) {
       room.sortQueue();
       return c.body(null, 204);
     })
-    .get('/api/host/sprint', async (c) => c.json<SprintBoard>(await kanbai.sprintBoard()))
-    .post('/api/host/sprint/preview', json(z.object({ tasks: sprintTasksSchema })), async (c) =>
-      c.json<SprintPreview>(await kanbai.previewSprint(c.req.valid('json').tasks)),
+    .get('/api/host/sprint', async (c) => {
+      const board = await kanbai.sprintBoard();
+      const resumable = board.active ?? board.next;
+      if (interruptedStart?.sprint !== resumable.number) interruptedStart = null;
+      return c.json<SprintBoard>({
+        ...board,
+        interrupted: interruptedStart && {
+          ...resumable,
+          tasks: interruptedStart.tasks.map(({ ref, plannedSp }) => ({ ref, plannedSp })),
+        },
+      });
+    })
+    .post(
+      '/api/host/sprint/preview',
+      json(z.object({ tasks: sprintTasksSchema, resume: sprintNumberSchema.optional() })),
+      async (c) => {
+        const { tasks, resume } = c.req.valid('json');
+        return c.json<SprintPreview>(await kanbai.previewSprint(tasks, resume));
+      },
     )
     .post(
       '/api/host/sprint/start',
@@ -460,11 +480,22 @@ export function createPokerApp(options: PokerAppOptions) {
         z.object({
           tasks: sprintTasksSchema,
           confirmations: z.array(z.string().max(100)).max(20),
+          resume: sprintNumberSchema.optional(),
         }),
       ),
       async (c) => {
-        const { tasks, confirmations } = c.req.valid('json');
-        return c.json<SprintStarted>(await kanbai.startSprint(tasks, confirmations), 201);
+        const { tasks, confirmations, resume } = c.req.valid('json');
+        try {
+          const started = await kanbai.startSprint(tasks, confirmations, resume);
+          interruptedStart = null;
+          return c.json<SprintStarted>(started, 201);
+        } catch (error) {
+          if (error instanceof KanbaiError && error.code === 'sprint-start-incomplete') {
+            const details = incompleteStartSchema.safeParse(error.details);
+            if (details.success) interruptedStart = { sprint: details.data.sprint, tasks };
+          }
+          throw error;
+        }
       },
     )
     .post('/api/host/sprint/apply', json(sprintChangesSchema), async (c) => {

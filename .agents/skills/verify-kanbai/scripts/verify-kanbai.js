@@ -146,8 +146,8 @@ function newestSourceChange(dirs = SOURCE_DIRS) {
   return newest;
 }
 
-async function getJson(url, path, headers = {}) {
-  const response = await fetch(`${url}${path}`, { headers });
+async function getJson(url, path) {
+  const response = await fetch(`${url}${path}`);
   return { status: response.status, body: await response.text() };
 }
 

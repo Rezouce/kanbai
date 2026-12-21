@@ -6,22 +6,35 @@ import AppButton from '../ui/AppButton.vue';
 import { sprintEndpoint, type ExportColumn } from './sprints.js';
 
 /**
- * "Copy for Confluence": puts the meeting report on the clipboard as an HTML table, in the order
- * of the screen. Pasted in a Confluence page (Cloud or Data Center), it
- * becomes a native table. Plain text targets get the same table, tab-separated.
+ * "Copy for Confluence": puts the meeting report on the clipboard as an HTML table, sorted on
+ * `sort`, or in the report's default order when `sort` is null (the reports listing). Pasted in
+ * a Confluence page (Cloud or Data Center), it becomes a native table. Plain text targets get the
+ * same table, tab-separated.
  */
-const props = defineProps<{
-  number: number;
-  sort: { column: ExportColumn; descending: boolean } | null;
-  disabled?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    number: number;
+    sort: { column: ExportColumn; descending: boolean } | null;
+    disabled?: boolean;
+    /** The button's accessible name, when several buttons share a screen. */
+    label?: string | undefined;
+    /** False once another button has copied since: the clipboard no longer holds this copy. */
+    current?: boolean;
+    /** The message under the button, wrapped, so that a table cell keeps its width. */
+    stacked?: boolean;
+  }>(),
+  { disabled: false, label: undefined, current: true, stacked: false },
+);
+
+/** `copy`: a copy starts, before the clipboard is written. */
+const emit = defineEmits<{ copy: [] }>();
 
 const { send, loading } = useApi();
 const status = ref<'idle' | 'copied' | 'failed'>('idle');
 const failure = ref('');
 
 watch(
-  () => [props.number, props.sort],
+  () => [props.number, props.sort, props.current],
   () => {
     status.value = 'idle';
   },
@@ -63,6 +76,7 @@ function tableText(html: string): string {
 
 async function copy(): Promise<void> {
   status.value = 'idle';
+  emit('copy');
   // The clipboard write starts in the click, the content follows: browsers that require a user
   // gesture (Safari) keep it while the report is read.
   const html = exportHtml();
@@ -91,10 +105,16 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <span class="inline-flex items-center gap-2">
+  <span
+    class="inline-flex"
+    :class="stacked ? 'flex-col-reverse items-end gap-1' : 'items-center gap-2'"
+  >
     <span
       class="text-xs"
-      :class="status === 'failed' ? 'text-danger-text' : 'text-success-text'"
+      :class="[
+        status === 'failed' ? 'text-danger-text' : 'text-success-text',
+        stacked ? 'max-w-48 text-right' : '',
+      ]"
       role="status"
       data-testid="confluence-status"
     >
@@ -106,6 +126,7 @@ async function copy(): Promise<void> {
       class="whitespace-nowrap"
       icon="copy"
       :disabled="disabled || loading"
+      :aria-label="label"
       data-testid="confluence-copy"
       @click="copy"
       >Copy for Confluence</AppButton

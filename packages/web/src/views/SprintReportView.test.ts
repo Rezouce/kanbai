@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
+import { stubClipboard } from '../testing/clipboard.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
 import { API, WEB, activeRow, closedRow, report, sprint } from '../testing/sprints.js';
 import SprintReportView from './SprintReportView.vue';
@@ -354,25 +355,6 @@ describe('SprintReportView', () => {
 describe('SprintReportView, Copy for Confluence', () => {
   const HTML =
     '<table><tbody><tr><th>Project</th><th>Issue</th></tr><tr><td>acme/api</td><td><a href="https://github.com/acme/api/issues/12">#12</a></td><td><p><strong>Blocked:</strong> Waiting for<br />the API</p><p><strong>Closing:</strong> Done</p></td></tr></tbody></table>\n';
-
-  /** A clipboard that keeps what is written, each type as text. */
-  function stubClipboard(): { written: Record<string, string>[] } {
-    const written: Record<string, string>[] = [];
-    class FakeClipboardItem {
-      constructor(readonly items: Record<string, Promise<Blob>>) {}
-    }
-    vi.stubGlobal('ClipboardItem', FakeClipboardItem);
-    const write = vi.fn(async (items: FakeClipboardItem[]) => {
-      for (const item of items) {
-        const entries = await Promise.all(
-          Object.entries(item.items).map(async ([type, blob]) => [type, await (await blob).text()]),
-        );
-        written.push(Object.fromEntries(entries) as Record<string, string>);
-      }
-    });
-    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
-    return { written };
-  }
 
   afterEach(() => {
     vi.unstubAllGlobals();

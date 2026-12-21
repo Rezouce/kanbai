@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
+import { stubClipboard } from '../testing/clipboard.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
 import { API, WEB, refusal, sprint } from '../testing/sprints.js';
 import SprintsView from './SprintsView.vue';
@@ -172,41 +173,33 @@ describe('SprintsView', () => {
 });
 
 describe('SprintsView, Copy for Confluence', () => {
-  const HTML =
-    '<table><tbody><tr><th>Project</th><th>Issue</th></tr><tr><td>acme/api</td><td><a href="https://github.com/acme/api/issues/12">#12</a></td><td><p><strong>Blocked:</strong> Waiting for<br />the API</p></td></tr></tbody></table>\n';
-
-  /** A clipboard that keeps what is written, each type as text; `refuse` rejects every write. */
-  function stubClipboard(refuse?: Error): { written: Record<string, string>[] } {
-    const written: Record<string, string>[] = [];
-    class FakeClipboardItem {
-      constructor(readonly items: Record<string, Promise<Blob>>) {}
-    }
-    vi.stubGlobal('ClipboardItem', FakeClipboardItem);
-    const write = vi.fn(async (items: FakeClipboardItem[]) => {
-      if (refuse !== undefined) throw refuse;
-      for (const item of items) {
-        const entries = await Promise.all(
-          Object.entries(item.items).map(async ([type, blob]) => [type, await (await blob).text()]),
-        );
-        written.push(Object.fromEntries(entries) as Record<string, string>);
-      }
-    });
-    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
-    return { written };
-  }
+  const HTML = '<table><tbody><tr><th>Project</th><th>Issue</th></tr></tbody></table>\n';
 
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   const sprints = list([sprint(3, 'active', totals(2, null)), sprint(2, 'closed', totals(3, 3))]);
+  const confluence = (number: number) => ({
+    [`GET /api/sprints/${String(number)}/report/confluence`]: () =>
+      Response.json({ sprint: number, team: null, html: HTML }),
+  });
+  const button = (wrapper: Wrapper, number: number) =>
+    wrapper.get(`[data-testid="sprint-row-${String(number)}"] [data-testid="confluence-copy"]`);
   const status = (wrapper: Wrapper, number: number) => cell(wrapper, number, 'confluence-status');
   const copyRow = async (wrapper: Wrapper, number: number) => {
-    await wrapper
-      .get(`[data-testid="sprint-row-${String(number)}"] [data-testid="confluence-copy"]`)
-      .trigger('click');
+    await button(wrapper, number).trigger('click');
     await flushPromises();
   };
+
+  it('puts the copy button before the meeting report link, named after the sprint', async () => {
+    const { wrapper } = await mountView({ 'GET /api/sprints': sprints });
+
+    const actions = wrapper.get('[data-testid="sprint-row-2"] td:last-child');
+    expect(actions.text()).toMatch(/Copy for Confluence.*Meeting report/);
+    expect(button(wrapper, 2).attributes('aria-label')).toBe('Copy Sprint 2 for Confluence');
+    expect(wrapper.get('thead th:last-child').text()).toBe('Actions');
+  });
 
   it('copies the meeting report of the row, in the report order', async () => {
     const { written } = stubClipboard();
@@ -219,23 +212,49 @@ describe('SprintsView, Copy for Confluence', () => {
       },
     });
 
-    const actions = wrapper.get('[data-testid="sprint-row-2"] td:last-child');
-    expect(actions.text()).toContain('Copy for Confluence');
-    expect(actions.text()).toContain('Meeting report');
-
     await copyRow(wrapper, 2);
 
     expect(api.requests).toEqual(['GET /api/sprints', 'GET /api/sprints/2/report/confluence']);
-    // No sort on the listing: the report's default order.
     expect(queries).toEqual(['']);
-    expect(written).toEqual([
-      {
-        'text/html': HTML,
-        'text/plain': 'Project\tIssue\nacme/api\t#12\tBlocked: Waiting for the API',
-      },
-    ]);
+    expect(written.map((item) => item['text/html'])).toEqual([HTML]);
     expect(status(wrapper, 2)).toBe('Copied: paste it in a Confluence page.');
     expect(status(wrapper, 3)).toBe('');
+  });
+
+  it('says Copied on the last row copied only', async () => {
+    const { written } = stubClipboard();
+    const { wrapper } = await mountView({
+      'GET /api/sprints': sprints,
+      ...confluence(3),
+      ...confluence(2),
+    });
+
+    await copyRow(wrapper, 3);
+    expect(status(wrapper, 3)).toBe('Copied: paste it in a Confluence page.');
+    await copyRow(wrapper, 2);
+
+    expect(written).toHaveLength(2);
+    expect(status(wrapper, 2)).toBe('Copied: paste it in a Confluence page.');
+    expect(status(wrapper, 3)).toBe('');
+  });
+
+  it('copies a sprint without story points, not one whose repositories cannot all be read', async () => {
+    const { written } = stubClipboard();
+    const { wrapper, api } = await mountView({
+      'GET /api/sprints': list([sprint(3, 'active', totals(0, null)), sprint(2, 'closed')]),
+      ...confluence(3),
+    });
+
+    expect(button(wrapper, 2).attributes('disabled')).toBeDefined();
+    expect(button(wrapper, 2).element.closest('[title]')?.getAttribute('title')).toBe(
+      'A repository of the sprint cannot be read: the copy would miss its tasks.',
+    );
+    await copyRow(wrapper, 2);
+    expect(api.requests).toEqual(['GET /api/sprints']);
+
+    await copyRow(wrapper, 3);
+    expect(written).toHaveLength(1);
+    expect(status(wrapper, 3)).toBe('Copied: paste it in a Confluence page.');
   });
 
   it('says on the row why the report could not be read', async () => {
@@ -261,11 +280,7 @@ describe('SprintsView, Copy for Confluence', () => {
     stubClipboard(
       Object.assign(new Error('Write permission denied.'), { name: 'NotAllowedError' }),
     );
-    const { wrapper } = await mountView({
-      'GET /api/sprints': sprints,
-      'GET /api/sprints/2/report/confluence': () =>
-        Response.json({ sprint: 2, team: null, html: HTML }),
-    });
+    const { wrapper } = await mountView({ 'GET /api/sprints': sprints, ...confluence(2) });
 
     await copyRow(wrapper, 2);
 

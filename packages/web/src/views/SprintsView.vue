@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, shallowRef } from 'vue';
+import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { repoHostPath } from '../components/repositories/repositories.js';
 import ConfluenceCopyButton from '../components/sprints/ConfluenceCopyButton.vue';
@@ -22,7 +22,8 @@ import { useRepoNames } from '../composables/useRepoNames.js';
  * `/reports`: every sprint, highest number first, with its state, dates, repositories and story
  * points, and the sprint warnings. The server sums the story points of each sprint
  * (`GET /api/sprints?totals=true`). Each row copies its meeting report for Confluence, in the
- * report's default order.
+ * report's default order; only the last row copied shows its message, and a row whose totals are
+ * missing (a repository cannot be read) cannot copy an incomplete report.
  */
 const listApi = useApi();
 const { repoLabel } = useRepoNames();
@@ -35,6 +36,8 @@ const active = computed(
 );
 const repoWarnings = computed(() => body.value?.repoWarnings ?? []);
 const sprintWarnings = computed(() => body.value?.warnings ?? []);
+/** The sprint whose meeting report was copied last: the clipboard holds it. */
+const lastCopied = ref<number | null>(null);
 
 async function load(): Promise<void> {
   const read = await listApi.call((api) => api.api.sprints.$get({ query: { totals: 'true' } }));
@@ -107,7 +110,7 @@ onMounted(() => void load());
             <th class="px-3 py-2 font-semibold">Repositories</th>
             <th class="px-3 py-2 text-right font-semibold">Planned SP</th>
             <th class="px-3 py-2 text-right font-semibold">Done SP</th>
-            <th class="px-3 py-2 font-semibold"><span class="sr-only">Links</span></th>
+            <th class="px-3 py-2 font-semibold"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -175,11 +178,24 @@ onMounted(() => void load());
               </td>
             </template>
             <td class="px-3 py-2 text-right">
-              <span class="inline-flex flex-wrap items-center justify-end gap-3">
-                <ConfluenceCopyButton :number="sprint.number" :sort="null" />
+              <span class="inline-flex items-start justify-end gap-3">
+                <ConfluenceCopyButton
+                  :number="sprint.number"
+                  :sort="null"
+                  :label="`Copy ${sprint.name} for Confluence`"
+                  :disabled="sprint.totals === null"
+                  :title="
+                    sprint.totals === null
+                      ? 'A repository of the sprint cannot be read: the copy would miss its tasks.'
+                      : undefined
+                  "
+                  :current="lastCopied === null || lastCopied === sprint.number"
+                  stacked
+                  @copy="lastCopied = sprint.number"
+                />
                 <RouterLink
                   :to="`/reports/${sprint.number}/report`"
-                  class="inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap text-accent-text"
+                  class="inline-flex min-h-6.5 items-center gap-1 text-xs font-semibold whitespace-nowrap text-accent-text"
                   data-testid="sprint-report-link"
                 >
                   <AppIcon name="meeting" :size="14" />

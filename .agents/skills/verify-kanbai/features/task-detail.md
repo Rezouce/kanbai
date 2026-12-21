@@ -37,7 +37,7 @@ Preconditions:
 - **Start, block, unblock.** On `e2e:ACTIVE_SPRINT_SEED` open `/tasks/acme/api%232`, click
   `action-start` (`task-status` reads `In progress`, and `assignee-login` reads `alice`: Start
   assigns the current user to an unassigned task), then `action-block` › `confirm-trigger`,
-  fill `block-reason`, `confirm-confirm` (`badge-blocked` appears), then `action-unblock`.
+  fill `block-reason` inside `getByRole('dialog')` (History's block cycles carry the same test id), `confirm-confirm` (`badge-blocked` appears), then `action-unblock`.
   `tab-history` shows one `block-cycle` and generated titles `KanbAI · Sprint 2 · start` (already
   in the seed), `KanbAI · Blocked`, `KanbAI · Unblocked`. Adapt
   `../journeys/task-detail-edit.js`; the steps mirror `e2e/tests/journeys.spec.ts` ("in the

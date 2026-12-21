@@ -27,7 +27,7 @@ Preconditions:
 
 - **Create a task in the sprint.** Run `vk journey --run <id> .agents/skills/verify-kanbai/journeys/kanban-move.js`.
   It clicks `kanban-new-task`; `new-task-sprint-note` names Sprint 2. It creates a bugfix of
-  2 SP on `github.com/acme/api`. `kanban-notice` reads `Task created in Sprint 2: <ref>.` (gone
+  2 SP on `github.com/acme/api`. `kanban-notice` contains `Task created in Sprint 2: <ref>.` and an `Open it` link (gone
   after 4 s), and the card appears in the To do column (`kanban-column[data-status="todo"]`)
   with `card-not-planned`.
 - **Drag to In progress.** The journey drags the card onto

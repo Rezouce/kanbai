@@ -11,14 +11,17 @@ web app.
 - `cli-write` changes tasks: `create`, `edit`, `start`, `pause`, `resume`, `todo`, `done`, `reopen`, `abandon`, `assign`, `comment`, `attach`, `block`, `unblock`, `sprint add|remove|queue|unqueue`; `create --active-sprint` creates into the active sprint.
 - `cli-repos` manages the configuration: `repo add|list|remove|rename|users`, `team`.
 - `cli-errors` reports refusals and usage errors with the documented exit code: with `--json` as `{"error":{"code",...}}` on stderr, otherwise as `error: <message>`.
-- `cli-help` prints help and the agent guide (`kanbai help agents`).
+- `cli-help` prints help (`kanbai help <command…>`; with `--json`, `{topic, text}`, also for
+  `<command> --help --json`) and the agent guide (`kanbai help agents`). `kanbai -v` (`--version`)
+  prints the version.
 - `cli-poker` plays in a poker room: `poker join|state|task|wait|vote|leave`, with `--url` and
   `--token` or `KANBAI_POKER_URL` and `KANBAI_POKER_TOKEN`. `join --local` asks the running
   `kanbai serve` for an invitation (`KANBAI_URL` or `--kanbai-url`, default
   `http://127.0.0.1:4242`). Codes and shapes: the poker section of `docs/cli.md`.
 - `kanbai serve` starts the web app; verify it through `vk launch`, not `vk cli`. It links Scrum
-  poker only with both `KANBAI_POKER_URL` and `POKER_HOST_KEY`; with one of them it prints a
-  `warning:` line on stderr.
+  poker only with both `KANBAI_POKER_URL` and `POKER_HOST_KEY`. With one of them it prints a
+  `warning:` line on stderr, or with `--json` puts it in the output's `warnings`. Its update
+  notice runs only on the real forges without `--json`, so `vk` cannot show it.
 
 ## How to get to it (user POV)
 

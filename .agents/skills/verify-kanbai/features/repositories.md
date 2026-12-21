@@ -11,7 +11,9 @@ renaming and unfollowing only change the configuration file.
 - `repo-missing-rules` refuses a repository without `.kanbai.yaml` and shows the default file to commit.
 - `repo-name` sets or clears a display name, shown instead of the path across screens.
 - `repo-unfollow` stops following a repository after confirmation.
-- `repo-team` chooses a declared team or clears a saved preference.
+- `repo-team` chooses a declared team or clears a saved preference. The choices also include the
+  teams found in the `Sprint N · <team>` milestones of repositories that declare no teams
+  (`GET /api/team/sprint-teams`), named in `team-from-sprints`.
 
 ## How to get to it (user POV)
 
@@ -37,8 +39,15 @@ Preconditions:
   `repos-empty`; `config.json` has no repository.
 - **Clear a saved team.** On a fresh `basic` run, use `vk cli --run <id> -- team api --json`
   then `vk journey --run <id> .agents/skills/verify-kanbai/journeys/team-setting.js`.
-  Open Repositories and select **No team**. The saved preference disappears from the run's
-  configuration. The selector disappears too because neither repository declares teams.
+  Open Repositories and select **No team: show every task** (value `''`). The saved preference disappears from the run's
+  configuration. The selector disappears too: neither repository declares teams, and no sprint
+  milestone of `basic` names one.
+- **Teams found in sprint names.** No shipped seed has one. Copy
+  `packages/core/test/fixtures/basic-seed.json` to your scratch directory, append
+  `{"title": "Sprint 4 · mobile", "state": "closed"}` to `acme/web`'s `milestones`, and launch with
+  `--seed <that file>`. `/repositories` shows `team-from-sprints` reading `Found in the sprints of
+repositories that declare no teams: mobile (github.com/acme/web).`, and `team-select` offers
+  `No team: show every task` and `mobile`. Choosing it shows `team-saved`.
 
 ## Gotchas
 

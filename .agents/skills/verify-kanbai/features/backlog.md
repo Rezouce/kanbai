@@ -8,9 +8,14 @@ creates tasks here and changes priority, type and estimate in place.
 ## Sub-features
 
 - `backlog-list` shows open tasks in backlog order, with repository, number, title, type, estimate, assignee.
-  With an active sprint, its tasks are hidden until `?sprintTasks=shown` (the `Tasks of <sprint>`
-  choice); `backlog-count` then reads `N tasks · M in <sprint> hidden`. On `basic`, 6 of 9 rows show.
-- `backlog-filters` filters by repository, type, priority, status, assignee, Ready, Blocked, Needs attention; kept in the URL across a reload.
+  With an active sprint, its tasks are hidden until `?sprintTasks=shown` (the
+  `filter-toggle-sprintTasks` button, reading `Sprint 2 tasks: hidden`, then its `shown` choice);
+  `backlog-count` then reads `N tasks · M in <sprint> hidden`. On `basic`, 6 of 9 rows show.
+- `backlog-filters` filters by repository, type, priority, status, assignee, Ready, Blocked; kept in the URL across a reload.
+- `backlog-attention` is the `Needs attention` button (`filter-needs-attention`, `aria-pressed`):
+  it sets Not ready and Not blocked (`?ready=false&blocked=false`), and clicking it again clears
+  both. On `basic` it leaves `acme/api#7`, `acme/web#1` and `acme/web#2`. It is not the yellow
+  row band (`data-state="attention"`), which also marks Ready tasks with an anomaly.
 - `backlog-sort` sorts by priority, newest, oldest, recently updated, least recently updated.
 - `backlog-create` creates a task from the New task dialog.
 - `backlog-inline` changes priority, type and estimate in the row.
@@ -40,6 +45,10 @@ Preconditions:
   `filter-option-type[data-value="feature-development"]`: the URL gains `sort=newest` and
   `type=feature-development`, `backlog-count` updates, and a reload keeps both. `filters-clear`
   empties the filters and keeps the sort: the URL becomes `/backlog?sort=newest`.
+- **Needs attention.** On a `basic` run, `/backlog` shows `Sprint 2 tasks: hidden` and 6 rows.
+  `filter-needs-attention` turns `aria-pressed="true"`, the URL gains `ready=false` and
+  `blocked=false`, and three rows remain, all `data-state="attention"` (`acme/api#4`, which is Ready, is gone).
+  A reload keeps it pressed; a second click clears both parameters.
 
 ## Gotchas
 

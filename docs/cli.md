@@ -347,9 +347,10 @@ start, planned, Done, Remaining, revised total) and the block, abandon and closi
 filters keep the rows of one repository, type, assignee or status at end (`todo`, `in-progress`,
 `done`, `abandoned`). Refused with `sprint-not-found`, or `no-sprint` when there is none.
 `--format confluence` prints the rows as one XHTML table instead of the text (Project, Issue
-linked to the forge, Title, Type, Status at end, Expected status, Comments), the repositories
-under their display names: valid Confluence storage format for its REST API, and a native table
-once rendered and pasted in a Confluence page. It cannot be combined with `--json` (exit 2).
+linked to the forge, Title, Type, Assignee, Status at end, Expected status, Comments), the
+repositories under their display names, a task without assignee as `Unassigned` (`-` when its
+issue cannot be read): valid Confluence storage format for its REST API, and a native table once
+rendered and pasted in a Confluence page. It cannot be combined with `--json` (exit 2).
 
 ### `kanbai sprint time [number]`
 

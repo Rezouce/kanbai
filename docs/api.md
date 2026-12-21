@@ -1078,16 +1078,16 @@ The rows of the meeting report as one XHTML table, for "Copy for Confluence": a 
 pasted in Confluence (Cloud or Data Center), and valid storage format for its REST API. It takes
 the parameters of `GET /api/sprints/:number/report`, plus:
 
-| Parameter | Values                                                                                                              |
-| --------- | ------------------------------------------------------------------------------------------------------------------- |
-| `sort`    | the column the rows are sorted on: `project`, `issue`, `title`, `type`, `statusAtEnd`, `expectedStatus`, `comments` |
-| `order`   | `asc` (default) or `desc`                                                                                           |
+| Parameter | Values                                                                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `sort`    | the column the rows are sorted on: `project`, `issue`, `title`, `type`, `assignee`, `statusAtEnd`, `expectedStatus`, `comments` |
+| `order`   | `asc` (default) or `desc`                                                                                                       |
 
 Without `sort`, the rows keep the order of the report; with it, ties keep it too. The columns are
 Project (display name, else path, else `host/path` when two followed repositories share it),
-Issue (linked to the forge), Title, Type, Status at end, Expected status (`-` for a Not planned
-task) and Comments (one paragraph per relevant comment). A report without rows gives the header row
-alone.
+Issue (linked to the forge), Title, Type, Assignee (`Unassigned` when none, `-` when the issue
+cannot be read), Status at end, Expected status (`-` for a Not planned task) and Comments (one
+paragraph per relevant comment). A report without rows gives the header row alone.
 
 `GET /api/sprints/4/report/confluence?sort=issue&order=desc`
 

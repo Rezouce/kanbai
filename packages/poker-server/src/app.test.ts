@@ -109,11 +109,6 @@ async function setup(
   room.open('Refinement');
   const app = createPokerApp({ room, kanbai, hostKey: HOST_KEY });
 
-  const launch = await kanbaiApp.request(KANBAI + '/api/poker/launch', {
-    method: 'POST',
-    headers: { origin: KANBAI },
-  });
-  const ticket = new URL(launch.headers.get('location') ?? '').hash.slice('#launch='.length);
   const kanbaiTicket = async (kind: 'invite' | 'launch' = 'invite') => {
     const response = await kanbaiApp.request(KANBAI + '/api/poker/' + kind, {
       method: 'POST',
@@ -123,6 +118,7 @@ async function setup(
       ? ((await response.json()) as { ticket: string }).ticket
       : new URL(response.headers.get('location') ?? '').hash.slice('#launch='.length);
   };
+  const ticket = await kanbaiTicket('launch');
   let invite = '';
   const send = (
     path: string,

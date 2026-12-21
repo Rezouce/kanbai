@@ -9,25 +9,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { fakeHost, jsonResponse } from '../fakeHost.js';
 import { clockTime } from '../interactions.js';
 import { provideRoom } from '../room.js';
-import { testRoom, testSnapshot } from '../testRoom.js';
+import { testRoom, testSnapshot, testTask } from '../testRoom.js';
 import SidePanel from './SidePanel.vue';
 
 const ROOM = testSnapshot({ round: 4, autoReveal: true });
-
-function task(number: number): TaskSummary {
-  return {
-    ref: `acme/api#${String(number)}`,
-    host: 'github.com',
-    path: 'acme/api',
-    number,
-    title: `Task ${String(number)}`,
-    url: `https://github.com/acme/api/issues/${String(number)}`,
-    type: 'feature',
-    priority: 'normal',
-    estimate: null,
-    missingStoryPoints: true,
-  };
-}
 
 function mountPanel(
   snapshot: RoomSnapshot = ROOM,
@@ -64,18 +49,7 @@ afterEach(() => {
 
 describe('SidePanel', () => {
   it('shows each saved estimate to the right of its issue in Done', async () => {
-    const task = {
-      ref: 'acme/api#12',
-      host: 'github.com',
-      path: 'acme/api',
-      number: 12,
-      title: 'Export invoices',
-      url: 'https://github.com/acme/api/issues/12',
-      type: 'feature',
-      priority: 'normal',
-      estimate: 5,
-      missingStoryPoints: false,
-    };
+    const task = testTask(12, { estimate: 5, missingStoryPoints: false });
     const { panel } = mountPanel({
       ...ROOM,
       decisions: [
@@ -119,8 +93,8 @@ describe('SidePanel', () => {
   });
 
   it('queues only what the facilitator queue still has room for', async () => {
-    const queued = Array.from({ length: MAX_QUEUE_LENGTH - 1 }, (_, i) => task(i + 1));
-    const backlog = [task(1), task(MAX_QUEUE_LENGTH), task(MAX_QUEUE_LENGTH + 1)];
+    const queued = Array.from({ length: MAX_QUEUE_LENGTH - 1 }, (_, i) => testTask(i + 1));
+    const backlog = [testTask(1), testTask(MAX_QUEUE_LENGTH), testTask(MAX_QUEUE_LENGTH + 1)];
     const { panel, requests } = mountPanel(ROOM, { queue: queued, backlog });
     await flushPromises();
 
@@ -135,12 +109,12 @@ describe('SidePanel', () => {
     expect(requests).toContainEqual({
       method: 'POST',
       path: '/api/host/queue',
-      body: { tasks: [task(MAX_QUEUE_LENGTH)] },
+      body: { tasks: [testTask(MAX_QUEUE_LENGTH)] },
     });
   });
 
   it('tells a text filter that hides every task from a backlog with nothing left', async () => {
-    const { panel } = mountPanel(ROOM, { backlog: [task(1)] });
+    const { panel } = mountPanel(ROOM, { backlog: [testTask(1)] });
     await flushPromises();
     await tabButton(panel, 'Backlog').trigger('click');
 
@@ -153,7 +127,7 @@ describe('SidePanel', () => {
   });
 
   it('counts "Without an estimate only" as a filter', async () => {
-    const estimated = { ...task(2), estimate: 3, missingStoryPoints: false };
+    const estimated = testTask(2, { estimate: 3, missingStoryPoints: false });
     const { panel } = mountPanel(ROOM, { backlog: [estimated] });
     await flushPromises();
     await tabButton(panel, 'Backlog').trigger('click');
@@ -170,8 +144,8 @@ describe('SidePanel', () => {
 
   it('says nothing is left to estimate when the whole backlog is queued or on the table', async () => {
     const { panel } = mountPanel(
-      { ...ROOM, task: task(1) },
-      { queue: [task(2)], backlog: [task(1), task(2)] },
+      { ...ROOM, task: testTask(1) },
+      { queue: [testTask(2)], backlog: [testTask(1), testTask(2)] },
     );
     await flushPromises();
     await tabButton(panel, 'Backlog').trigger('click');
@@ -182,9 +156,9 @@ describe('SidePanel', () => {
 
   it('shows the priority of each backlog task', async () => {
     const backlog = [
-      { ...task(1), priority: 'low' },
-      { ...task(2), priority: 'critical' },
-      { ...task(3), priority: 'high' },
+      testTask(1, { priority: 'low' }),
+      testTask(2, { priority: 'critical' }),
+      testTask(3, { priority: 'high' }),
     ];
     const { panel } = mountPanel(ROOM, { backlog });
     await flushPromises();
@@ -201,7 +175,7 @@ describe('SidePanel', () => {
   });
 
   it('asks the room to sort the queue by priority', async () => {
-    const { panel, requests } = mountPanel(ROOM, { queue: [task(1), task(2)] });
+    const { panel, requests } = mountPanel(ROOM, { queue: [testTask(1), testTask(2)] });
     await flushPromises();
     await tabButton(panel, 'Queue · 2').trigger('click');
 

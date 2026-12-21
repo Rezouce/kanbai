@@ -1,27 +1,16 @@
-import type { PlayerView, RoomSnapshot, TaskSummary } from '@kanbai/poker-server/protocol';
+import type { PlayerView, RoomSnapshot } from '@kanbai/poker-server/protocol';
 import { flushPromises, mount } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeHost, jsonResponse } from '../fakeHost.js';
 import { provideRoom } from '../room.js';
-import { testPlayer, testRoom, testSnapshot } from '../testRoom.js';
+import { testPlayer, testRoom, testSnapshot, testTask } from '../testRoom.js';
 import { toasts } from '../toasts.js';
 import PokerTable from './PokerTable.vue';
 
 const player = (id: string, name: string): PlayerView => testPlayer({ id, name });
 
-const TASK: TaskSummary = {
-  ref: 'acme/api#12',
-  host: 'github.com',
-  path: 'acme/api',
-  number: 12,
-  title: 'Export invoices',
-  url: 'https://github.com/acme/api/issues/12',
-  type: 'feature',
-  priority: 'normal',
-  estimate: null,
-  missingStoryPoints: true,
-};
+const TASK = testTask(12);
 
 const ROOM = testSnapshot({ players: [player('p-ada', 'Ada'), player('p-bob', 'Bob')] });
 

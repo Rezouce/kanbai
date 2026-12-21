@@ -4,22 +4,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ref } from 'vue';
 import { fakeHost, jsonResponse, type SentRequest } from '../fakeHost.js';
 import { provideRoom } from '../room.js';
-import { testRoom, testSnapshot } from '../testRoom.js';
+import { testRoom, testSnapshot, testTask } from '../testRoom.js';
 import { toasts } from '../toasts.js';
 import SprintPlanner from './SprintPlanner.vue';
 
 function row(number: number, estimate: number | null, extra: Partial<SprintRow> = {}): SprintRow {
   return {
-    ref: `acme/api#${String(number)}`,
-    host: 'github.com',
-    path: 'acme/api',
-    number,
-    title: `Task ${String(number)}`,
-    url: `https://github.com/acme/api/issues/${String(number)}`,
-    type: 'feature',
-    priority: 'normal',
-    estimate,
-    missingStoryPoints: false,
+    ...testTask(number, { estimate, missingStoryPoints: false }),
     status: 'todo',
     ready: true,
     readyReasons: [],

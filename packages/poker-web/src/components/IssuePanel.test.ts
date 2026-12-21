@@ -4,21 +4,12 @@ import { computed, ref } from 'vue';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeHost, jsonResponse, type SentRequest } from '../fakeHost.js';
 import { provideRoom } from '../room.js';
-import { testRoom } from '../testRoom.js';
+import { testRoom, testTask } from '../testRoom.js';
 import { toasts } from '../toasts.js';
 import IssuePanel from './IssuePanel.vue';
 
 const ISSUE: TaskDetails = {
-  ref: 'acme/api#12',
-  host: 'github.com',
-  path: 'acme/api',
-  number: 12,
-  title: 'Export invoices',
-  url: 'https://github.com/acme/api/issues/12',
-  type: 'feature',
-  priority: 'normal',
-  estimate: null,
-  missingStoryPoints: true,
+  ...testTask(12, { title: 'Export invoices' }),
   status: 'Ready',
   assignee: null,
   description: 'Export the month as a file.',

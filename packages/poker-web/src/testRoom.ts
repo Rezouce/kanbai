@@ -1,4 +1,4 @@
-import type { PlayerView, RoomSnapshot } from '@kanbai/poker-server/protocol';
+import type { PlayerView, RoomSnapshot, TaskSummary } from '@kanbai/poker-server/protocol';
 import { createRoom, type RoomStore } from './room.js';
 
 export function testRoom(overrides: Partial<RoomStore>): RoomStore {
@@ -36,6 +36,22 @@ export function testPlayer(
     hits: 0,
     ai: false,
     reason: null,
+    ...overrides,
+  };
+}
+
+export function testTask(number: number, overrides: Partial<TaskSummary> = {}): TaskSummary {
+  return {
+    ref: `acme/api#${String(number)}`,
+    host: 'github.com',
+    path: 'acme/api',
+    number,
+    title: `Task ${String(number)}`,
+    url: `https://github.com/acme/api/issues/${String(number)}`,
+    type: 'feature',
+    priority: 'normal',
+    estimate: null,
+    missingStoryPoints: true,
     ...overrides,
   };
 }

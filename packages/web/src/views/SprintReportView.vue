@@ -140,7 +140,7 @@ const sortedRows = computed(() => {
         v-if="number !== null && report !== null"
         :number="number"
         :sort="exportSort"
-        :disabled="rows.length === 0"
+        :disabled-reason="rows.length === 0 ? 'The report has no task to copy.' : undefined"
       />
       <RouterLink
         :to="sprintLink"

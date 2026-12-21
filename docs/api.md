@@ -1054,10 +1054,9 @@ the parameters of `GET /api/sprints/:number/report`, plus:
 
 Without `sort`, the rows keep the order of the report; with it, ties keep it too. The columns are
 Project (display name, else path, else `host/path` when two followed repositories share it),
-Issue (linked to the forge), Title, Type, Assignee (`Unassigned` when none), Status at end, Expected
-status (`-` for a Not planned
-task) and Comments (one paragraph per relevant comment). A report without rows gives the header row
-alone.
+Issue (linked to the forge), Title, Type, Assignee (`Unassigned` when none, `-` when the issue
+cannot be read), Status at end, Expected status (`-` for a Not planned task) and Comments (one
+paragraph per relevant comment). A report without rows gives the header row alone.
 
 `GET /api/sprints/4/report/confluence?sort=issue&order=desc`
 

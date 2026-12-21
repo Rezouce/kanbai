@@ -51,6 +51,7 @@ describe('formatReportForConfluence', () => {
       row({
         ref: { repo: web, number: 3 },
         title: '',
+        webUrl: 'https://gitlab.com/acme/web/-/issues/3',
         planned: false,
         expectedStatus: 'not-planned',
       }),
@@ -78,7 +79,16 @@ describe('formatReportForConfluence', () => {
         'Done',
         '<p><strong>Closing:</strong> Shipped</p>',
       ],
-      ['acme/web', '#3', '(untitled)', '-', 'Unassigned', '-', '-', '-'],
+      [
+        'acme/web',
+        '<a href="https://gitlab.com/acme/web/-/issues/3">#3</a>',
+        '(untitled)',
+        '-',
+        'Unassigned',
+        '-',
+        '-',
+        '-',
+      ],
     ]);
   });
 
@@ -157,9 +167,9 @@ describe('formatReportForConfluence', () => {
 
   it('sorts on the assignee, unassigned tasks first, and in reverse', () => {
     const rows = [
-      row({ ref: { repo: api, number: 1 }, assignee: 'carol' }),
-      row({ ref: { repo: api, number: 2 } }),
-      row({ ref: { repo: api, number: 3 }, assignee: 'alice' }),
+      row({ ref: { repo: api, number: 1 }, webUrl: 'https://x/1', assignee: 'carol' }),
+      row({ ref: { repo: api, number: 2 }, webUrl: 'https://x/2' }),
+      row({ ref: { repo: api, number: 3 }, webUrl: 'https://x/3', assignee: 'alice' }),
     ];
     const assignees = (descending: boolean) =>
       cells(formatReportForConfluence(rows, { sort: { column: 'assignee', descending } }))
@@ -168,6 +178,13 @@ describe('formatReportForConfluence', () => {
 
     expect(assignees(false)).toEqual(['Unassigned', 'alice', 'carol']);
     expect(assignees(true)).toEqual(['carol', 'alice', 'Unassigned']);
+  });
+
+  it('writes `-` as the assignee of an issue that could not be read', () => {
+    const [, gone] = cells(
+      formatReportForConfluence([row({ ref: { repo: api, number: 4 }, assignee: null })]),
+    );
+    expect(gone?.[4]).toBe('-');
   });
 
   it('writes the header row alone when no task matches', () => {

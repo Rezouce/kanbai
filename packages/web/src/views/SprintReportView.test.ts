@@ -204,6 +204,15 @@ describe('SprintReportView', () => {
     expect(titles()).toEqual(['Beta', 'Alpha']);
   });
 
+  it('shows `-` as the assignee of an issue that could not be read', async () => {
+    const { wrapper } = await mountView('/reports/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(report(2, 'closed', [closedRow({ webUrl: null, assignee: null })])),
+    });
+
+    expect(cells(wrapper).map((row) => row[4])).toEqual(['-']);
+  });
+
   it('sorts the rows on the assignee, unassigned tasks first, and in reverse', async () => {
     const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () =>

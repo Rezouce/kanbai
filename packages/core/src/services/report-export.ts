@@ -54,8 +54,8 @@ export interface ReportExportOptions {
  * table when pasted in its editor (Cloud and Data Center), and valid storage format for its REST
  * API. One row per task: project (display name, else path, else `host/path` when two followed
  * repositories share the path), issue number linked to the forge, title, type, assignee login
- * (`Unassigned` when there is none), status at end,
- * expected status (`-` for a Not planned task) and the relevant comments.
+ * (`Unassigned` when there is none, `-` when the issue could not be read), status at end, expected
+ * status (`-` for a Not planned task) and the relevant comments.
  */
 export function formatReportForConfluence(
   rows: readonly MeetingReportRow[],
@@ -70,7 +70,7 @@ export function formatReportForConfluence(
       issueCell(row),
       escapeXml(row.title || '(untitled)'),
       escapeXml(row.type ?? '-'),
-      escapeXml(row.assignee ?? 'Unassigned'),
+      escapeXml(assignee(row)),
       escapeXml(statusAtEnd(row)),
       escapeXml(expected(row)),
       commentsCell(row.comments),
@@ -78,6 +78,11 @@ export function formatReportForConfluence(
     return `<tr>${cells.map((cell) => `<td>${cell}</td>`).join('')}</tr>`;
   });
   return `<table><tbody><tr>${header.join('')}</tr>${body.join('')}</tbody></table>\n`;
+}
+
+/** `-` when the issue could not be read: nobody knows who has it. */
+function assignee(row: MeetingReportRow): string {
+  return row.webUrl === null ? '-' : (row.assignee ?? 'Unassigned');
 }
 
 function statusAtEnd(row: MeetingReportRow): string {

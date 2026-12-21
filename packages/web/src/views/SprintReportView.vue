@@ -30,10 +30,10 @@ import WarningList from '../components/ui/WarningList.vue';
  * `/reports/:number/report`: the meeting report of a sprint (v1 `SprintMeetingView`), one table
  * row per task of the whole sprint (no filters: the sprint screen has them), sorted by the column
  * whose header was clicked (again for the reverse order). Projects, types and statuses are
- * colored pills; the assignee reads `Unassigned` when there is none. No story points or status at
- * start: the sprint screen has them. For
- * an active sprint the end values read `-`; a Not planned task expects nothing (`-`). Read only,
- * and never the Definition of Done. The time section follows the tasks.
+ * colored pills; the assignee reads `Unassigned` when there is none, `-` when the issue could not
+ * be read. No story points or status at start: the sprint screen has them. For an active sprint
+ * the end values read `-`; a Not planned task expects nothing (`-`). Read only, and never the
+ * Definition of Done. The time section follows the tasks.
  */
 const { number, report, loadError, loading } = useSprintReport({ filtered: false });
 
@@ -237,7 +237,8 @@ const sortedRows = computed(() => {
               <template v-else>-</template>
             </td>
             <td class="px-2 py-2 whitespace-nowrap" data-testid="report-assignee">
-              <template v-if="row.assignee !== null">{{ row.assignee }}</template>
+              <template v-if="row.webUrl === null">-</template>
+              <template v-else-if="row.assignee !== null">{{ row.assignee }}</template>
               <span v-else class="text-text-muted">Unassigned</span>
             </td>
             <td class="px-2 py-2 whitespace-nowrap" data-testid="report-end">

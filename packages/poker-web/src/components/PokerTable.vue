@@ -181,11 +181,11 @@ watch(
 );
 
 const seats = computed(() => {
-  const list = [...players.value];
+  const list = players.value;
   const mine = list.findIndex(isMe);
   const ordered = mine > 0 ? [...list.slice(mine), ...list.slice(0, mine)] : list;
   return ordered.map((player, index) => {
-    const angle = Math.PI / 2 + (index * 2 * Math.PI) / Math.max(ordered.length, 1);
+    const angle = Math.PI / 2 + (index * 2 * Math.PI) / ordered.length;
     return {
       player,
       index,

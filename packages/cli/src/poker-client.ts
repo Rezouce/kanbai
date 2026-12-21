@@ -37,12 +37,8 @@ export function resolvePokerUrl(
       'Give the poker room with --url <url>, or set KANBAI_POKER_URL.',
     );
   }
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new UsageError('invalid-poker-url', 'Give a valid poker team link.');
-  }
+  const url = URL.parse(raw);
+  if (url === null) throw new UsageError('invalid-poker-url', 'Give a valid poker team link.');
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new UsageError('invalid-poker-url', 'The poker room URL must be http or https.');
   }
@@ -70,10 +66,8 @@ export async function inviteThroughKanbai(
   fetchFn: typeof fetch,
 ): Promise<{ url: string; invite: string }> {
   const raw = option?.trim() || env.KANBAI_URL?.trim() || DEFAULT_KANBAI_URL;
-  let kanbai: URL;
-  try {
-    kanbai = new URL(raw);
-  } catch {
+  const kanbai = URL.parse(raw);
+  if (kanbai === null) {
     throw new UsageError(
       'invalid-kanbai-url',
       'Give the running KanbAI as http://127.0.0.1:<port>.',

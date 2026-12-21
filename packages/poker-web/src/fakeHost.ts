@@ -41,6 +41,5 @@ export function fakeHost(answer: (request: SentRequest) => Response | undefined 
   }
   const store = { host, facilitate };
   vi.spyOn(store, 'host');
-  vi.spyOn(store, 'facilitate');
   return { requests, ...store };
 }

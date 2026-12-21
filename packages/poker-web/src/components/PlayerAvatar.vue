@@ -1,13 +1,7 @@
 <script setup lang="ts">
 import ArtImage from './ArtImage.vue';
 
-withDefaults(
-  defineProps<{ avatar: string; size: number; mine?: boolean; decorative?: boolean }>(),
-  {
-    mine: false,
-    decorative: false,
-  },
-);
+defineProps<{ avatar: string; size: number; mine?: boolean; decorative?: boolean }>();
 </script>
 
 <template>

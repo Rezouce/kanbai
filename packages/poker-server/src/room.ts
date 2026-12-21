@@ -328,21 +328,20 @@ export class Room {
     this.revealIfEveryoneVoted();
   }
 
-  react(token: string, to: string, item: Throwable): Reaction {
+  react(token: string, to: string, item: Throwable): void {
     const player = this.sender(token);
     if (![...this.players.values()].some((target) => target.id === to)) {
       throw new RoomRefusal('player-not-found', 'That player left the room.');
     }
-    const reaction: Reaction = { id: this.nextEventId++, from: player.id, to, item };
-    this.emit({ type: 'reaction', reaction });
-    return reaction;
+    this.emit({
+      type: 'reaction',
+      reaction: { id: this.nextEventId++, from: player.id, to, item },
+    });
   }
 
-  emote(token: string, emote: EmoteId): Emote {
+  emote(token: string, emote: EmoteId): void {
     const player = this.sender(token);
-    const sent: Emote = { id: this.nextEventId++, from: player.id, emote };
-    this.emit({ type: 'emote', emote: sent });
-    return sent;
+    this.emit({ type: 'emote', emote: { id: this.nextEventId++, from: player.id, emote } });
   }
 
   leave(token: string): void {

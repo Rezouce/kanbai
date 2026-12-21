@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
 import type { PillTone } from '../ui/pill.js';
 import { FORGE_NAMES, repoHostPath, type RepoRef } from '../repositories/repositories.js';
-import { sprintTitle } from '../sprint/sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 
 type TaskEndpoint = ApiClient['api']['tasks'][':host'][':path{.+}'][':number{[1-9][0-9]*}'];
 

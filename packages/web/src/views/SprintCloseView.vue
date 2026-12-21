@@ -8,7 +8,7 @@ import { NUMBER_CELL, doneTotals, plural, taskKey } from '../components/sprints/
 import ClosingIncompleteReport from '../components/sprints/ClosingIncompleteReport.vue';
 import ClosingTaskRow from '../components/sprints/ClosingTaskRow.vue';
 import { useSprintClosing } from '../components/sprints/useSprintClosing.js';
-import { sprintTitle } from '../components/sprint/sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 import { formatSp } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue';

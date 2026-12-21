@@ -41,7 +41,7 @@ import SprintPlanningRefusedNotice from '../components/sprint/SprintPlanningRefu
 import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
 import SprintStartConfirmDialog from '../components/sprint/SprintStartConfirmDialog.vue';
 import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
-import { sprintTitle } from '../components/sprint/sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 import { useSprintStart } from '../components/sprint/useSprintStart.js';
 import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
 import { taskPath } from '../components/task/task.js';

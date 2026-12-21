@@ -1,12 +1,12 @@
 import { computed, onMounted, reactive, ref, shallowReadonly, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiError } from '../../api.js';
-import { parseStoryPoints } from '../../decimal.js';
+import { parseStoryPoints } from '@kanbai/sprint-planning';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
 import { repoKey } from '../repositories/repositories.js';
-import { sprintTitle } from '../sprint/sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 import type { TaskStatus } from '../task/task.js';
 import { hoursText, parseHoursInput } from '../task/time.js';
 import {

@@ -7,23 +7,12 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeHost, jsonResponse } from '../fakeHost.js';
+import { clockTime } from '../interactions.js';
 import { provideRoom } from '../room.js';
-import { testRoom } from '../testRoom.js';
+import { testRoom, testSnapshot } from '../testRoom.js';
 import SidePanel from './SidePanel.vue';
 
-const ROOM: RoomSnapshot = {
-  open: true,
-  name: 'Refinement',
-  phase: 'voting',
-  round: 4,
-  autoReveal: true,
-  task: null,
-  players: [],
-  decisions: [],
-  decisionCount: 0,
-  queueVersion: 0,
-  timerEndsAt: null,
-};
+const ROOM = testSnapshot({ round: 4, autoReveal: true });
 
 function task(number: number): TaskSummary {
   return {
@@ -194,6 +183,67 @@ describe('SidePanel', () => {
 
     expect(panel.text()).toContain('Nothing left to estimate here.');
     expect(panel.text()).not.toContain('No task matches the filter.');
+  });
+
+  it('shows the priority of each backlog task', async () => {
+    const backlog = [
+      { ...task(1), priority: 'low' },
+      { ...task(2), priority: 'critical' },
+      { ...task(3), priority: 'high' },
+    ];
+    const { panel } = mountPanel(ROOM, { backlog });
+    await flushPromises();
+    await tabButton(panel, 'Backlog').trigger('click');
+    const listed = () =>
+      panel.findAll('li').map((item) =>
+        item
+          .findAll('.font-mono > span')
+          .map((part) => part.text())
+          .join(' '),
+      );
+
+    expect(listed()).toEqual(['acme/api#1 low', 'acme/api#2 critical', 'acme/api#3 high']);
+  });
+
+  it('asks the room to sort the queue by priority', async () => {
+    const { panel, requests } = mountPanel(ROOM, { queue: [task(1), task(2)] });
+    await flushPromises();
+    await tabButton(panel, 'Queue · 2').trigger('click');
+
+    await panel
+      .findAll('button')
+      .find((button) => button.text() === 'Sort by priority')
+      ?.trigger('click');
+    await flushPromises();
+
+    expect(requests).toContainEqual({
+      method: 'POST',
+      path: '/api/host/queue/sort',
+      body: undefined,
+    });
+  });
+
+  it('turns emotes and throws off, pauses them or turns them back on', async () => {
+    const { panel, requests } = mountPanel();
+    await flushPromises();
+    const select = panel.get('select');
+
+    for (const choice of ['off', '15', 'on']) await select.setValue(choice);
+    await flushPromises();
+
+    expect(
+      requests.filter((request) => request.path === '/api/host/interactions').map((r) => r.body),
+    ).toEqual([{ on: false }, { on: false, minutes: 15 }, { on: true }]);
+  });
+
+  it('shows when paused emotes and throws come back', async () => {
+    const backAt = '2026-12-21T10:15:00Z';
+    const { panel } = mountPanel({ ...ROOM, interactions: false, interactionsBackAt: backAt });
+    await flushPromises();
+
+    const select = panel.get('select');
+    expect((select.element as HTMLSelectElement).value).toBe('paused');
+    expect(select.find('option:checked').text()).toBe(`Off until ${clockTime(backAt)}`);
   });
 
   it('marks the open tab as pressed', async () => {

@@ -6,6 +6,26 @@ import vue from 'eslint-plugin-vue';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+const AS_UNKNOWN_AS = {
+  selector:
+    ':matches(TSAsExpression, TSTypeAssertion) > :matches(TSAsExpression, TSTypeAssertion).expression[typeAnnotation.type="TSUnknownKeyword"]',
+  message: '`x as unknown as T` silences the type checker. Parse the value, or build a typed one.',
+};
+
+function forbidWholeLiteral(typeName, fix) {
+  const literal = 'ObjectExpression:not(:has(> SpreadElement:first-child))';
+  const returns = `:function[returnType.typeAnnotation.typeName.name="${typeName}"]`;
+  return [
+    `VariableDeclarator[id.typeAnnotation.typeAnnotation.typeName.name="${typeName}"] > ${literal}.init`,
+    `${returns} > ${literal}.body`,
+    `${returns} > BlockStatement > ReturnStatement > ${literal}.argument`,
+    `TSSatisfiesExpression[typeAnnotation.typeName.name="${typeName}"] > ${literal}.expression`,
+  ].map((selector) => ({
+    selector,
+    message: `Do not write a whole ${typeName} out: ${fix}`,
+  }));
+}
+
 export default defineConfig(
   globalIgnores([
     '.claude/worktrees/',
@@ -35,15 +55,7 @@ export default defineConfig(
   {
     rules: {
       '@typescript-eslint/no-unsafe-type-assertion': 'error',
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            ':matches(TSAsExpression, TSTypeAssertion) > :matches(TSAsExpression, TSTypeAssertion).expression[typeAnnotation.type="TSUnknownKeyword"]',
-          message:
-            '`x as unknown as T` silences the type checker. Parse the value, or build a typed one.',
-        },
-      ],
+      'no-restricted-syntax': ['error', AS_UNKNOWN_AS],
     },
   },
   {
@@ -53,6 +65,27 @@ export default defineConfig(
       'packages/web/src/testing/**',
     ],
     rules: { '@typescript-eslint/no-unsafe-type-assertion': 'off' },
+  },
+  {
+    files: ['packages/**/*.test.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        AS_UNKNOWN_AS,
+        ...forbidWholeLiteral(
+          'RoomSnapshot',
+          'build it with testSnapshot() of packages/poker-web/src/testRoom.ts, or read Room.snapshot().',
+        ),
+        ...forbidWholeLiteral(
+          'PlayerView',
+          'build it with testPlayer() of packages/poker-web/src/testRoom.ts, or read Room.snapshot().',
+        ),
+        ...forbidWholeLiteral(
+          'KanbaiClient',
+          'spread createKanbaiClient({ baseUrl, fetch }) and override the methods the test needs.',
+        ),
+      ],
+    },
   },
   {
     files: ['packages/web/src/composables/useKeptState.ts'],

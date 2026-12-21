@@ -7,6 +7,7 @@ import {
   MAX_ROOM_NAME_LENGTH,
   cardPoints,
   normalizeReason,
+  priorityRank,
   reasonProblem,
   type Card,
   type Decision,
@@ -112,6 +113,9 @@ export class Room {
   private decisions: Decision[] = [];
   private timerEndsAt: number | null = null;
   private cancelTimer: () => void = () => undefined;
+  private interactions = true;
+  private interactionsBackAt: number | null = null;
+  private cancelPause: () => void = () => undefined;
   private nextPlayerId = 1;
   private nextEventId = 1;
   private sessionNumber = 1;
@@ -154,6 +158,9 @@ export class Room {
       })),
       decisions: this.decisions,
       timerEndsAt: this.timerEndsAt === null ? null : new Date(this.timerEndsAt).toISOString(),
+      interactions: this.interactions,
+      interactionsBackAt:
+        this.interactionsBackAt === null ? null : new Date(this.interactionsBackAt).toISOString(),
     };
   }
 
@@ -184,6 +191,7 @@ export class Room {
   close(): void {
     this.sessionNumber++;
     this.stopTimer();
+    this.resumeInteractions();
     this.isOpen = false;
     this.name = null;
     this.players.clear();
@@ -378,6 +386,21 @@ export class Room {
     this.revealIfEveryoneVoted();
   }
 
+  setInteractions(on: boolean, minutes?: number): void {
+    this.resumeInteractions();
+    if (!on) {
+      this.interactions = false;
+      if (minutes !== undefined) {
+        this.interactionsBackAt = this.now() + minutes * 60_000;
+        this.cancelPause = this.schedule(() => {
+          this.resumeInteractions();
+          this.changed();
+        }, minutes * 60_000);
+      }
+    }
+    this.changed();
+  }
+
   /** Reveals the cards of `round` in `seconds`, unless they are revealed before. */
   startTimer(round: number, seconds: number): void {
     this.checkRound(round);
@@ -424,6 +447,12 @@ export class Room {
       this.startTask(this.queue[0] ?? null);
       return;
     }
+    this.changed();
+  }
+
+  sortQueue(): void {
+    this.queue = this.queue.toSorted((a, b) => priorityRank(a.priority) - priorityRank(b.priority));
+    this.queueVersion++;
     this.changed();
   }
 
@@ -537,6 +566,13 @@ export class Room {
     this.timerEndsAt = null;
   }
 
+  private resumeInteractions(): void {
+    this.cancelPause();
+    this.cancelPause = () => undefined;
+    this.interactions = true;
+    this.interactionsBackAt = null;
+  }
+
   private noVotes(): boolean {
     return [...this.players.values()].every((player) => player.card === null);
   }
@@ -576,6 +612,12 @@ export class Room {
 
   private sender(token: string): Player {
     const player = this.player(token);
+    if (!this.interactions) {
+      throw new RoomRefusal(
+        'interactions-off',
+        'The facilitator turned emotes and thrown items off for now.',
+      );
+    }
     const now = this.now();
     player.sent = player.sent.filter((at) => now - at < SENT_WINDOW_MS);
     if (player.sent.length >= MAX_SENT_PER_WINDOW) {

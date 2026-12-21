@@ -19,7 +19,7 @@ import {
 import { useSprintReport } from '../components/sprints/useSprintReport.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
 import { taskPath } from '../components/task/task.js';
-import { sprintTitle } from '../components/sprint/sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 import AppIcon from '../components/ui/AppIcon.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import EmptyState from '../components/ui/EmptyState.vue';

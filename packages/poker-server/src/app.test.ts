@@ -1,5 +1,10 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { formatIssueBody, type FakeForgeSeed, type UserConfig } from '@kanbai/core';
+import {
+  formatIssueBody,
+  type FakeForgeSeed,
+  type FakeIssueSeed,
+  type UserConfig,
+} from '@kanbai/core';
 import { createServices } from '@kanbai/forges';
 import { createApp } from '@kanbai/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -17,6 +22,9 @@ import {
   type ErrorBody,
   type QueueResponse,
   type RoomSnapshot,
+  type SprintApplied,
+  type SprintBoard,
+  type SprintPreview,
   type TaskSummary,
 } from './protocol.js';
 import { Room } from './room.js';
@@ -25,7 +33,7 @@ const KANBAI = 'http://127.0.0.1:4242';
 const POKER = 'http://192.168.1.20:4343';
 const HOST_KEY = 'secret-host-key';
 
-const SEED: FakeForgeSeed = {
+const seed = (issues: readonly FakeIssueSeed[] = []): FakeForgeSeed => ({
   forge: 'github',
   host: 'github.com',
   currentUser: { login: 'me', name: 'Me', avatarUrl: 'https://example.com/me.png' },
@@ -44,16 +52,18 @@ const SEED: FakeForgeSeed = {
           labels: ['type:feature-development'],
           createdAt: '2026-11-01T09:00:00Z',
         },
+        ...issues,
       ],
     },
   ],
-};
+});
 
 async function setup(
   options: {
     beforeWrite?: (room: Room) => void;
     disconnectGraceMs?: number;
     now?: () => number;
+    issues?: readonly FakeIssueSeed[];
   } = {},
 ) {
   let config: UserConfig = {
@@ -62,7 +72,7 @@ async function setup(
   };
   const services = await createServices({
     forge: 'fake',
-    seed: SEED,
+    seed: seed(options.issues),
     env: {},
     config: {
       read: () => Promise.resolve(config),
@@ -1243,6 +1253,211 @@ describe('poker app', () => {
     expect((await open(long(MAX_ROOM_NAME_INPUT_LENGTH + 1))).status).toBe(400);
     expect((await open(long(MAX_ROOM_NAME_INPUT_LENGTH))).status).toBe(204);
     expect(room.snapshot().name).toBe(long(MAX_ROOM_NAME_LENGTH));
+  });
+
+  describe('sprint', () => {
+    const ESTIMATED: FakeIssueSeed = {
+      number: 2,
+      title: 'Fix the login',
+      body: formatIssueBody({ description: 'Context.', definitionOfDone: ['It logs in'] }),
+      labels: ['type:bug', 'sp:5'],
+      createdAt: '2026-11-02T09:00:00Z',
+    };
+    const THIRD: FakeIssueSeed = { ...ESTIMATED, number: 3, title: 'Export to PDF' };
+    const taskRef = (number: number) => ({
+      ref: `acme/api#${String(number)}`,
+      host: 'github.com',
+      path: 'acme/api',
+      number,
+    });
+    const sprintTask = (number: number, plannedSp: number | null) => ({
+      ...taskRef(number),
+      plannedSp,
+    });
+    const board = async (app: Awaited<ReturnType<typeof setup>>['app'], cookie: string) =>
+      (await (
+        await app.request(`${POKER}/api/host/sprint`, { headers: { cookie } })
+      ).json()) as SprintBoard;
+    const refs = (rows: SprintBoard['members']) => rows.map((row) => row.ref);
+
+    it('starts the next sprint with the task the room just estimated and one estimated before', async () => {
+      const { app, host, hostCookie, forge } = await setup({ issues: [ESTIMATED] });
+      await host('/api/host/task', { task: TASK });
+      await host('/api/host/decide', { ref: TASK.ref, points: 3 });
+      const tasks = [sprintTask(1, 3), sprintTask(2, 5)];
+      const before = await board(app, hostCookie);
+      expect(before).toMatchObject({
+        active: null,
+        next: { number: 1, name: 'Sprint 1' },
+        members: [],
+        capacity: [],
+      });
+      expect(refs(before.candidates)).toEqual(['acme/api#1', 'acme/api#2']);
+      expect(before.candidates[0]).toMatchObject({ estimate: 3, ready: true, planned: null });
+
+      const preview = await host('/api/host/sprint/preview', { tasks });
+      const checked = (await preview.json()) as SprintPreview;
+      expect(checked).toMatchObject({
+        sprint: 1,
+        totalPlannedSp: 8,
+        problems: [],
+        errors: [],
+        canStart: true,
+      });
+      const started = await host('/api/host/sprint/start', {
+        tasks,
+        confirmations: checked.warnings.map((warning) => warning.code),
+      });
+
+      expect(started.status).toBe(201);
+      expect(await started.json()).toEqual({ sprint: 1, totalPlannedSp: 8 });
+      const after = await board(app, hostCookie);
+      expect(after.active).toEqual({ number: 1, name: 'Sprint 1' });
+      expect(after.next).toEqual({ number: 2, name: 'Sprint 2' });
+      expect(after.members.map((row) => [row.ref, row.planned])).toEqual([
+        ['acme/api#1', true],
+        ['acme/api#2', true],
+      ]);
+      expect(after.candidates).toEqual([]);
+      const issues = await Promise.all([1, 2].map((number) => forge.getIssue('acme/api', number)));
+      expect(issues.map((issue) => issue.milestone)).toEqual(['Sprint 1', 'Sprint 1']);
+    });
+
+    it('tells what keeps a task out of the sprint, and starts nothing', async () => {
+      const { host, forge } = await setup({ issues: [ESTIMATED] });
+      const tasks = [sprintTask(1, null), sprintTask(2, 5)];
+
+      const preview = (await (
+        await host('/api/host/sprint/preview', { tasks })
+      ).json()) as SprintPreview;
+      const refused = await host('/api/host/sprint/start', { tasks, confirmations: [] });
+
+      expect(preview.canStart).toBe(false);
+      expect(preview.problems.map((problem) => problem.ref)).toEqual(['acme/api#1']);
+      expect(preview.problems[0]?.messages.join(' ')).toMatch(/story points/i);
+      expect(refused.status).toBe(422);
+      expect((await forge.getIssue('acme/api', 2)).milestone).toBeNull();
+    });
+
+    it('adds tasks to the active sprint and takes others out', async () => {
+      const { app, host, hostCookie, forge } = await setup({ issues: [ESTIMATED, THIRD] });
+      await host('/api/host/sprint/start', { tasks: [sprintTask(2, 5)], confirmations: [] });
+
+      const applied = await host('/api/host/sprint/apply', {
+        sprint: 1,
+        add: [taskRef(3)],
+        remove: [taskRef(2)],
+      });
+      const again = await host('/api/host/sprint/apply', {
+        sprint: 1,
+        add: [taskRef(3)],
+        remove: [],
+      });
+
+      expect(await applied.json()).toEqual({
+        applied: [
+          { ref: 'acme/api#2', change: 'remove' },
+          { ref: 'acme/api#3', change: 'add' },
+        ],
+        refused: [],
+      });
+      expect(await again.json()).toEqual({
+        applied: [{ ref: 'acme/api#3', change: 'add' }],
+        refused: [],
+      });
+      expect((await forge.getIssue('acme/api', 3)).milestone).toBe('Sprint 1');
+      expect((await forge.getIssue('acme/api', 2)).milestone).toBeNull();
+      const after = await board(app, hostCookie);
+      expect(after.members.map((row) => [row.ref, row.planned])).toEqual([['acme/api#3', false]]);
+      expect(refs(after.candidates)).toEqual(['acme/api#2']);
+    });
+
+    it('says which changes KanbAI refused, and applies the others', async () => {
+      const { app, host, hostCookie, forge } = await setup({ issues: [ESTIMATED, THIRD] });
+      await host('/api/host/sprint/start', { tasks: [sprintTask(2, 5)], confirmations: [] });
+      expect(refs((await board(app, hostCookie)).candidates)).toEqual(['acme/api#3']);
+
+      const answer = (await (
+        await host('/api/host/sprint/apply', {
+          sprint: 1,
+          add: [taskRef(1), taskRef(3)],
+          remove: [],
+        })
+      ).json()) as SprintApplied;
+
+      expect(answer.applied).toEqual([{ ref: 'acme/api#3', change: 'add' }]);
+      expect(answer.refused.map((refusal) => [refusal.ref, refusal.change])).toEqual([
+        ['acme/api#1', 'add'],
+      ]);
+      expect(answer.refused[0]?.message).toMatch(/story points/i);
+      expect((await forge.getIssue('acme/api', 1)).milestone).toBeNull();
+    });
+
+    it('refuses changes meant for another sprint than the active one', async () => {
+      const { host, forge } = await setup({ issues: [ESTIMATED, THIRD] });
+      await host('/api/host/sprint/start', { tasks: [sprintTask(2, 5)], confirmations: [] });
+
+      const refused = await host('/api/host/sprint/apply', {
+        sprint: 2,
+        add: [taskRef(3)],
+        remove: [],
+      });
+
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ error: { code: 'sprint-changed' } });
+      expect((await forge.getIssue('acme/api', 3)).milestone).toBeNull();
+    });
+
+    it('keeps the sprint to the facilitator', async () => {
+      const { app, send, join } = await setup({ issues: [ESTIMATED] });
+      const ada = await join('Ada');
+      const tasks = [sprintTask(2, 5)];
+
+      const read = await app.request(`${POKER}/api/host/sprint`, { headers: { cookie: ada } });
+      const start = await send(
+        '/api/host/sprint/start',
+        { tasks, confirmations: [] },
+        { cookie: ada },
+      );
+      const apply = await send(
+        '/api/host/sprint/apply',
+        { sprint: 1, add: [taskRef(2)], remove: [] },
+        { cookie: ada },
+      );
+
+      expect([read.status, start.status, apply.status]).toEqual([403, 403, 403]);
+    });
+  });
+
+  it('lets only the facilitator turn throws and emotes off, for a pause it offers', async () => {
+    const { room, send, host, join } = await setup();
+    const ada = await join('Ada');
+
+    expect((await send('/api/host/interactions', { on: false }, { cookie: ada })).status).toBe(403);
+    expect((await host('/api/host/interactions', { on: false, minutes: 7 })).status).toBe(400);
+    expect((await host('/api/host/interactions', { on: true, minutes: 5 })).status).toBe(400);
+    expect(room.snapshot().interactions).toBe(true);
+    expect((await host('/api/host/interactions', { on: false, minutes: 5 })).status).toBe(204);
+
+    const emote = await send('/api/emote', { emote: EMOTES[0] }, { cookie: ada });
+    expect(emote.status).toBe(409);
+    expect((await errorOf(emote)).code).toBe('interactions-off');
+    expect((await host('/api/host/interactions', { on: true })).status).toBe(204);
+    expect((await send('/api/emote', { emote: EMOTES[0] }, { cookie: ada })).status).toBe(204);
+  });
+
+  it('orders the queue by priority for the facilitator only', async () => {
+    const { room, send, host, join } = await setup();
+    const ada = await join('Ada');
+    room.startTask(TASK);
+    room.enqueue([
+      { ...TASK, ref: 'acme/api#2', number: 2, priority: 'low' },
+      { ...TASK, ref: 'acme/api#3', number: 3, priority: 'critical' },
+    ]);
+
+    expect((await send('/api/host/queue/sort', {}, { cookie: ada })).status).toBe(403);
+    expect((await host('/api/host/queue/sort')).status).toBe(204);
+    expect(room.queued().map((task) => task.ref)).toEqual(['acme/api#3', 'acme/api#2']);
   });
 
   it(`queues up to ${String(MAX_QUEUE_LENGTH)} tasks, and says so past it`, async () => {

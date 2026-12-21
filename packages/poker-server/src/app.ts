@@ -14,6 +14,7 @@ import {
   AVATARS,
   DECK,
   EMOTES,
+  INTERACTION_PAUSE_MINUTES,
   MAX_NAME_INPUT_LENGTH,
   MAX_QUEUE_LENGTH,
   MAX_REASON_INPUT_LENGTH,
@@ -29,6 +30,12 @@ import {
   type JoinResponse,
   type QueueResponse,
   type SeatResponse,
+  type SprintApplied,
+  type SprintBoard,
+  type SprintChange,
+  type SprintPreview,
+  type SprintStarted,
+  type SprintTaskRef,
   type TaskSummary,
 } from './protocol.js';
 import { RoomRefusal, type Room } from './room.js';
@@ -63,6 +70,26 @@ const taskSchema = z.object({
   estimate: z.number().nullable(),
   missingStoryPoints: z.boolean(),
 });
+
+const MAX_SPRINT_TASKS = 500;
+const sprintTaskRefSchema = taskSchema.pick({ ref: true, host: true, path: true, number: true });
+const sprintTasksSchema = z
+  .array(sprintTaskRefSchema.extend({ plannedSp: z.number().min(0).max(1000).nullable() }))
+  .max(MAX_SPRINT_TASKS);
+const sprintChangesSchema = z
+  .object({
+    sprint: z.number().int().positive(),
+    add: z.array(sprintTaskRefSchema).max(MAX_SPRINT_TASKS),
+    remove: z.array(sprintTaskRefSchema).max(MAX_SPRINT_TASKS),
+  })
+  .refine((body) => body.add.length + body.remove.length > 0);
+
+const interactionsSchema = z
+  .object({
+    on: z.boolean(),
+    minutes: z.union(INTERACTION_PAUSE_MINUTES.map((minutes) => z.literal(minutes))).optional(),
+  })
+  .refine((body) => !body.on || body.minutes === undefined);
 
 const nameSchema = z.string().min(1).max(MAX_NAME_INPUT_LENGTH);
 const editSchema = z.object({
@@ -419,6 +446,58 @@ export function createPokerApp(options: PokerAppOptions) {
       room.dequeue(c.req.valid('json').ref);
       return c.body(null, 204);
     })
+    .post('/api/host/queue/sort', (c) => {
+      room.sortQueue();
+      return c.body(null, 204);
+    })
+    .get('/api/host/sprint', async (c) => c.json<SprintBoard>(await kanbai.sprintBoard()))
+    .post('/api/host/sprint/preview', json(z.object({ tasks: sprintTasksSchema })), async (c) =>
+      c.json<SprintPreview>(await kanbai.previewSprint(c.req.valid('json').tasks)),
+    )
+    .post(
+      '/api/host/sprint/start',
+      json(
+        z.object({
+          tasks: sprintTasksSchema,
+          confirmations: z.array(z.string().max(100)).max(20),
+        }),
+      ),
+      async (c) => {
+        const { tasks, confirmations } = c.req.valid('json');
+        return c.json<SprintStarted>(await kanbai.startSprint(tasks, confirmations), 201);
+      },
+    )
+    .post('/api/host/sprint/apply', json(sprintChangesSchema), async (c) => {
+      const { sprint, add, remove } = c.req.valid('json');
+      if ((await kanbai.activeSprintNumber()) !== sprint) {
+        throw new RoomRefusal(
+          'sprint-changed',
+          'The active sprint changed in KanbAI. Open the sprint planner again.',
+        );
+      }
+      const changes: [SprintTaskRef, SprintChange][] = [
+        ...remove.map((task): [SprintTaskRef, SprintChange] => [task, 'remove']),
+        ...add.map((task): [SprintTaskRef, SprintChange] => [task, 'add']),
+      ];
+      const applied: SprintApplied['applied'][number][] = [];
+      const refused: SprintApplied['refused'][number][] = [];
+      for (const [task, change] of changes) {
+        try {
+          await (change === 'add'
+            ? kanbai.addToActiveSprint(task)
+            : kanbai.removeFromActiveSprint(task));
+          applied.push({ ref: task.ref, change });
+        } catch (error) {
+          if (!(error instanceof KanbaiError) || error.status >= 500) throw error;
+          if (error.code === (change === 'add' ? 'already-in-sprint' : 'not-in-sprint')) {
+            applied.push({ ref: task.ref, change });
+          } else {
+            refused.push({ ref: task.ref, change, message: error.message });
+          }
+        }
+      }
+      return c.json<SprintApplied>({ applied, refused });
+    })
     .post('/api/host/reveal', json(roundSchema), (c) => {
       room.reveal(c.req.valid('json').round);
       return c.body(null, 204);
@@ -433,6 +512,11 @@ export function createPokerApp(options: PokerAppOptions) {
     })
     .post('/api/host/settings', json(z.object({ autoReveal: z.boolean() })), (c) => {
       room.setAutoReveal(c.req.valid('json').autoReveal);
+      return c.body(null, 204);
+    })
+    .post('/api/host/interactions', json(interactionsSchema), (c) => {
+      const { on, minutes } = c.req.valid('json');
+      room.setInteractions(on, minutes);
       return c.body(null, 204);
     })
     .post('/api/host/kick', json(z.object({ playerId: z.string() })), (c) => {

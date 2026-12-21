@@ -3,36 +3,15 @@ import { mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import { describe, expect, it } from 'vitest';
 import { provideRoom } from '../room.js';
-import { testRoom } from '../testRoom.js';
+import { testPlayer, testRoom, testSnapshot } from '../testRoom.js';
 import AiReasons from './AiReasons.vue';
 
 const REASON = '5 SP: the export reuses the report query. The Definition of Done adds one format.';
 
-const player = (overrides: Partial<PlayerView> & Pick<PlayerView, 'id' | 'name'>): PlayerView => ({
-  avatar: 'owl',
-  online: true,
-  spectator: false,
-  voted: false,
-  card: null,
-  hits: 0,
-  ai: false,
-  reason: null,
-  ...overrides,
-});
+const player = (overrides: Partial<PlayerView> & Pick<PlayerView, 'id' | 'name'>): PlayerView =>
+  testPlayer({ avatar: 'owl', ...overrides });
 
-const ROOM: RoomSnapshot = {
-  open: true,
-  name: 'Refinement',
-  phase: 'voting',
-  round: 1,
-  autoReveal: true,
-  task: null,
-  queueVersion: 0,
-  decisionCount: 0,
-  players: [],
-  decisions: [],
-  timerEndsAt: null,
-};
+const ROOM = testSnapshot({ autoReveal: true });
 
 function mountReasons(snapshot: RoomSnapshot) {
   const room = testRoom({ snapshot: ref(snapshot) });

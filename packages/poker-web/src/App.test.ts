@@ -1,38 +1,15 @@
-import { MAX_NAME_LENGTH, type RoomSnapshot } from '@kanbai/poker-server/protocol';
+import { MAX_NAME_LENGTH } from '@kanbai/poker-server/protocol';
 import { flushPromises, mount } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
 import { provideRoom } from './room.js';
-import { testRoom } from './testRoom.js';
+import { testPlayer, testRoom, testSnapshot } from './testRoom.js';
 import { toast, toastError, toasts } from './toasts.js';
 
-const ROOM: RoomSnapshot = {
-  open: true,
-  name: 'Refinement',
-  phase: 'voting',
-  round: 1,
-  autoReveal: false,
-  task: null,
-  players: [
-    {
-      id: 'p-bob',
-      name: 'Bob',
-      avatar: 'panda',
-      online: true,
-      spectator: true,
-      voted: false,
-      card: null,
-      hits: 0,
-      ai: false,
-      reason: null,
-    },
-  ],
-  decisions: [],
-  decisionCount: 0,
-  queueVersion: 0,
-  timerEndsAt: null,
-};
+const ROOM = testSnapshot({
+  players: [testPlayer({ id: 'p-bob', name: 'Bob', avatar: 'panda', spectator: true })],
+});
 
 function mountApp() {
   const snapshot = ref(ROOM);

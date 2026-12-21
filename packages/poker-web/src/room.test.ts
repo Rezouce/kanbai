@@ -1,7 +1,7 @@
-import type { RoomSnapshot } from '@kanbai/poker-server/protocol';
 import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRoom } from './room.js';
+import { testPlayer, testSnapshot } from './testRoom.js';
 import { toasts } from './toasts.js';
 
 const INVITE_KEY = 'kanbai-poker:invite';
@@ -112,32 +112,9 @@ function messages(): string[] {
   return toasts.value.map((item) => item.message);
 }
 
-const SEATED: RoomSnapshot = {
-  open: true,
-  name: 'Refinement',
-  phase: 'voting',
-  round: 1,
-  autoReveal: false,
-  task: null,
-  players: [
-    {
-      id: 'p-bob',
-      name: 'Bob',
-      avatar: 'panda',
-      online: true,
-      spectator: false,
-      voted: false,
-      card: null,
-      hits: 0,
-      ai: false,
-      reason: null,
-    },
-  ],
-  decisions: [],
-  decisionCount: 0,
-  queueVersion: 0,
-  timerEndsAt: null,
-};
+const SEATED = testSnapshot({
+  players: [testPlayer({ id: 'p-bob', name: 'Bob', avatar: 'panda' })],
+});
 
 async function openRoom(hash = '', lobby = { open: true, name: 'Refinement', playerCount: 0 }) {
   history.replaceState(null, '', `/${hash}`);

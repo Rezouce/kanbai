@@ -16,22 +16,24 @@ Read first:
 
 ## Package layout
 
-| Path                    | Name                   | Content                                                                                                                                                         |
-| ----------------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core`         | `@kanbai/core`         | Domain types, conventions, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue.                                                        |
-| `packages/forges`       | `@kanbai/forges`       | GitHub and GitLab `ForgeClient` implementations, token discovery, `createServices` (CLI and server).                                                            |
-| `packages/server`       | `@kanbai/server`       | Hono JSON API, serves the built web app, exports `AppType` for `hc`.                                                                                            |
-| `packages/web`          | `@kanbai/web`          | Vue 3 + Vite app.                                                                                                                                               |
-| `packages/cli`          | `kanbai`               | The only published package. Bin `kanbai`: every command calls the services directly, no server needed.                                                          |
-| `packages/poker-server` | `@kanbai/poker-server` | Scrum poker room (Hono, SSE). Talks to KanbAI over HTTP only, holds no forge token. Private.                                                                    |
-| `packages/poker-web`    | `@kanbai/poker-web`    | Vue app of the poker room. Imports only `@kanbai/poker-server/protocol` and `@kanbai/markdown`. Private.                                                        |
-| `packages/markdown`     | `@kanbai/markdown`     | Markdown to sanitized HTML (markdown-it, DOMPurify) for `web` and `poker-web`. Browser only. Private.                                                           |
-| `packages/docker-up`    | `@kanbai/docker-up`    | Host side of `docker-up.sh`: configuration folder, forge tokens, poker settings. One bundled `.mjs`, exported by the `Dockerfile`'s `docker-up` stage. Private. |
-| `e2e`                   | `@kanbai/e2e`          | Playwright journeys against the built `kanbai serve` on the fake forge. Private.                                                                                |
+| Path                       | Name                      | Content                                                                                                                                                         |
+| -------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`            | `@kanbai/core`            | Domain types, conventions, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue.                                                        |
+| `packages/forges`          | `@kanbai/forges`          | GitHub and GitLab `ForgeClient` implementations, token discovery, `createServices` (CLI and server).                                                            |
+| `packages/server`          | `@kanbai/server`          | Hono JSON API, serves the built web app, exports `AppType` for `hc`.                                                                                            |
+| `packages/web`             | `@kanbai/web`             | Vue 3 + Vite app.                                                                                                                                               |
+| `packages/cli`             | `kanbai`                  | The only published package. Bin `kanbai`: every command calls the services directly, no server needed.                                                          |
+| `packages/poker-server`    | `@kanbai/poker-server`    | Scrum poker room (Hono, SSE). Talks to KanbAI over HTTP only, holds no forge token. Private.                                                                    |
+| `packages/poker-web`       | `@kanbai/poker-web`       | Vue app of the poker room. Imports only `@kanbai/poker-server/protocol`, `@kanbai/markdown` and `@kanbai/sprint-planning`. Private.                             |
+| `packages/markdown`        | `@kanbai/markdown`        | Markdown to sanitized HTML (markdown-it, DOMPurify) for `web` and `poker-web`. Browser only. Private.                                                           |
+| `packages/sprint-planning` | `@kanbai/sprint-planning` | Sprint helpers shared by `web`, `poker-web` and `poker-server` (names, capacity average, story points as typed, selection blockers). No dependency. Private.    |
+| `packages/docker-up`       | `@kanbai/docker-up`       | Host side of `docker-up.sh`: configuration folder, forge tokens, poker settings. One bundled `.mjs`, exported by the `Dockerfile`'s `docker-up` stage. Private. |
+| `e2e`                      | `@kanbai/e2e`             | Playwright journeys against the built `kanbai serve` on the fake forge. Private.                                                                                |
 
 Dependency direction: `core` ← `forges` ← `server` ← `cli`. `web` depends only on `server` types
-(for `hc`), on `markdown` and on its own code. `poker-web` also takes the `PokerAppType` type of
-`@kanbai/poker-server` (for `hc`), never its code. `docker-up` bundles `core` and `forges`; no
+(for `hc`), on `markdown`, `sprint-planning` and on its own code. `poker-web` also takes the
+`PokerAppType` type of `@kanbai/poker-server` (for `hc`), never its code. `sprint-planning`
+depends on nothing. `docker-up` bundles `core` and `forges`; no
 package imports it. Never import against that direction.
 
 Packages import each other by name (`import { … } from '@kanbai/core'`), declared as
@@ -104,6 +106,17 @@ The first time: `pnpm --filter @kanbai/e2e exec playwright install chromium`.
 - A test never reads private fields, casts to reach them, or sends inputs the code does not read.
 - A configuration mode a change touches is tested in every combination: neither option, each alone,
   both, and an invalid value.
+
+## Rules and what enforces them
+
+| Rule                                                                                                                       | Enforced by                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| No `x as unknown as T`, no unsafe type assertion outside tests                                                             | ESLint (`no-restricted-syntax`, `no-unsafe-type-assertion`)                   |
+| No source file copied across packages                                                                                      | `scripts/check-duplicate-sources.js` in `pnpm lint`                           |
+| `web` and `poker-web` import only what the dependency direction allows                                                     | ESLint `no-restricted-imports` in `eslint.config.js`                          |
+| The room's messages are read with the zod schemas of `@kanbai/poker-server/protocol` (`roomSnapshotSchema`, …), not copies | `satisfies z.ZodType<…>` on each schema; the web and the CLI import them      |
+| Tests build a `RoomSnapshot` or `PlayerView` with `testSnapshot()` / `testPlayer()` (`packages/poker-web/src/testRoom.ts`) | ESLint `no-restricted-syntax` on `*.test.ts`: no whole literal of these types |
+| A test `KanbaiClient` spreads `createKanbaiClient({ baseUrl, fetch })` and overrides what it needs                         | ESLint `no-restricted-syntax` on `*.test.ts`: no whole `KanbaiClient` literal |
 
 ## Reusing the legacy app
 

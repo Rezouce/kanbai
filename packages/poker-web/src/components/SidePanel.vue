@@ -1,17 +1,25 @@
 <script setup lang="ts">
-import { MAX_QUEUE_LENGTH, type TaskSummary } from '@kanbai/poker-server/protocol';
+import {
+  INTERACTION_PAUSE_MINUTES,
+  MAX_QUEUE_LENGTH,
+  type TaskSummary,
+} from '@kanbai/poker-server/protocol';
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 import { pointsLabel } from '../cards.js';
+import { clockTime } from '../interactions.js';
 import { tasksToQueue } from '../queueing.js';
 import { useRoom } from '../room.js';
 import { toast } from '../toasts.js';
 import ArtImage from './ArtImage.vue';
 import PlayerAvatar from './PlayerAvatar.vue';
 import PokerIcon from './PokerIcon.vue';
+import PriorityPill from './PriorityPill.vue';
 
 const IssuePanel = defineAsyncComponent(() => import('./IssuePanel.vue'));
+const SprintPlanner = defineAsyncComponent(() => import('./SprintPlanner.vue'));
 
 type Tab = 'issue' | 'backlog' | 'queue' | 'done' | 'scores';
+const HOST_TABS: readonly Tab[] = ['backlog', 'queue'];
 
 interface TabItem {
   key: Tab;
@@ -25,10 +33,11 @@ const tab = ref<Tab>('issue');
 watch(
   () => room.isHost.value,
   (isHost) => {
-    if (!isHost && (tab.value === 'backlog' || tab.value === 'queue')) tab.value = 'issue';
+    if (!isHost && HOST_TABS.includes(tab.value)) tab.value = 'issue';
   },
 );
 const queueing = ref(false);
+const planning = ref(false);
 let backlogRequest = 0;
 
 const backlog = ref<TaskSummary[] | null>(null);
@@ -65,6 +74,11 @@ const shown = computed(() => {
       (!unestimatedOnly.value || task.estimate === null) &&
       words.every((word) => `${task.ref} ${task.title}`.toLowerCase().includes(word)),
   );
+});
+const interactions = computed(() => {
+  const backAt = snapshot.value?.interactionsBackAt ?? null;
+  if (snapshot.value?.interactions !== false) return 'on';
+  return backAt === null ? 'off' : 'paused';
 });
 const scores = computed(() =>
   [...(snapshot.value?.players ?? [])].sort(
@@ -137,6 +151,16 @@ function setAutoReveal(autoReveal: boolean) {
   void room.host((api) => api.settings.$post({ json: { autoReveal } }));
 }
 
+function setInteractions(choice: string) {
+  const minutes = INTERACTION_PAUSE_MINUTES.find((offered) => String(offered) === choice);
+  const json = choice === 'on' ? { on: true } : { on: false, ...(minutes ? { minutes } : {}) };
+  void room.host((api) => api.interactions.$post({ json }));
+}
+
+function sortQueue() {
+  void room.host((api) => api.queue.sort.$post());
+}
+
 function unqueue(ref: string) {
   void room.host((api) => api.queue.remove.$post({ json: { ref } }));
 }
@@ -160,6 +184,24 @@ function unqueue(ref: string) {
         </label>
       </div>
 
+      <label class="flex items-center justify-between gap-2 text-xs text-text-secondary">
+        Emotes and throws
+        <select
+          class="rounded-control border border-border-strong bg-surface px-1.5 py-0.5 text-xs text-text"
+          :value="interactions"
+          @change="setInteractions(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="on">On</option>
+          <option v-if="interactions === 'paused'" value="paused" disabled>
+            Off until {{ clockTime(snapshot?.interactionsBackAt ?? '') }}
+          </option>
+          <option v-for="minutes in INTERACTION_PAUSE_MINUTES" :key="minutes" :value="minutes">
+            Off for {{ minutes }} minutes
+          </option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+
       <div class="flex items-center gap-2 rounded-control bg-surface-muted p-2">
         <button
           type="button"
@@ -176,6 +218,15 @@ function unqueue(ref: string) {
           Replace link
         </button>
       </div>
+
+      <button
+        type="button"
+        class="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-control bg-accent px-2 py-1.5 text-xs font-semibold text-on-accent hover:bg-accent-hover"
+        @click="planning = true"
+      >
+        <PokerIcon name="sprint" /> Plan the sprint
+      </button>
+      <SprintPlanner v-if="planning" @close="planning = false" />
 
       <div class="flex gap-2">
         <button
@@ -260,11 +311,12 @@ function unqueue(ref: string) {
               class="min-w-0 flex-1 cursor-pointer text-left"
               @click="play(task)"
             >
-              <span class="block truncate font-mono text-[11px] text-text-muted">
-                {{ task.ref }}
+              <span class="flex items-center gap-1 font-mono text-[11px] text-text-muted">
+                <span class="truncate">{{ task.ref }}</span>
+                <PriorityPill :priority="task.priority" class="px-1.5 font-sans" />
                 <span
                   v-if="task.estimate !== null"
-                  class="ml-1 rounded bg-tint-violet-bg px-1 text-tint-violet-fg"
+                  class="rounded bg-tint-violet-bg px-1 text-tint-violet-fg"
                 >
                   {{ pointsLabel(task.estimate) }} SP
                 </span>
@@ -300,7 +352,16 @@ function unqueue(ref: string) {
         </button>
       </div>
 
-      <div v-else-if="tab === 'queue'" key="queue">
+      <div v-else-if="tab === 'queue'" key="queue" class="flex flex-col gap-2">
+        <button
+          v-if="queue.length > 1"
+          type="button"
+          class="self-end cursor-pointer rounded-control px-1.5 py-0.5 text-xs text-text-secondary hover:bg-surface-hover"
+          title="Put the critical tasks first, keeping the order within each priority"
+          @click="sortQueue"
+        >
+          Sort by priority
+        </button>
         <TransitionGroup tag="ul" name="list" class="max-h-[32rem] overflow-y-auto">
           <li
             v-for="(task, index) in queue"
@@ -314,9 +375,10 @@ function unqueue(ref: string) {
               class="min-w-0 flex-1 cursor-pointer text-left"
               @click="play(task)"
             >
-              <span class="block truncate font-mono text-[11px] text-text-muted">{{
-                task.ref
-              }}</span>
+              <span class="flex items-center gap-1 font-mono text-[11px] text-text-muted">
+                <span class="truncate">{{ task.ref }}</span>
+                <PriorityPill :priority="task.priority" class="px-1.5 font-sans" />
+              </span>
               <span class="block truncate text-xs" :title="task.title">{{ task.title }}</span>
             </button>
             <button

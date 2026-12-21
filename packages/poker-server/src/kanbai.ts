@@ -1,5 +1,15 @@
+import { sprintTitle } from '@kanbai/sprint-planning';
 import { z } from 'zod';
-import type { TaskDetails, TaskSummary } from './protocol.js';
+import type {
+  SprintBoard,
+  SprintPreview,
+  SprintRow,
+  SprintStarted,
+  SprintTask,
+  SprintTaskRef,
+  TaskDetails,
+  TaskSummary,
+} from './protocol.js';
 
 const taskSchema = z.object({
   ref: z.string(),
@@ -24,6 +34,41 @@ const taskDetailSchema = taskSchema.extend({
 const backlogSchema = z.object({ items: z.array(taskSchema) });
 const taskBodySchema = z.object({ task: taskSchema });
 const taskDetailBodySchema = z.object({ task: taskDetailSchema, types: z.array(z.string()) });
+const messageSchema = z.object({ code: z.string(), message: z.string() });
+const sprintRowSchema = taskSchema.extend({
+  status: z.string(),
+  ready: z.boolean(),
+  readyReasons: z.array(messageSchema),
+  milestone: z.string().nullable(),
+  otherSprint: z.string().nullable().default(null),
+  nextSprint: z.boolean(),
+});
+const sprintBacklogSchema = z.object({ items: z.array(sprintRowSchema) });
+const activeSprintSchema = z.object({
+  sprint: z.object({ number: z.number(), name: z.string() }).nullable(),
+  tasks: z.array(sprintRowSchema.extend({ planned: z.boolean() })),
+});
+const sprintsSchema = z.object({
+  sprints: z.array(z.object({ number: z.number() })),
+  activeSprint: z.number().nullable(),
+});
+const teamSchema = z.object({ team: z.string().nullable() });
+const capacitySchema = z.object({
+  sprints: z.array(z.object({ sprint: z.number(), plannedDoneSp: z.number() })),
+});
+const sprintPreviewSchema = z.object({
+  sprint: z.number(),
+  totalPlannedSp: z.number(),
+  selections: z.array(
+    z.object({
+      violations: z.array(messageSchema),
+    }),
+  ),
+  warnings: z.array(messageSchema),
+  errors: z.array(messageSchema),
+  canStart: z.boolean(),
+});
+const sprintStartedSchema = z.object({ sprint: z.number(), totalPlannedSp: z.number() });
 const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
 export class KanbaiError extends Error {
@@ -59,6 +104,17 @@ export interface KanbaiClient {
   editContent(task: TaskSummary, edit: ContentEdit): Promise<void>;
   setType(task: TaskSummary, type: string): Promise<void>;
   setPriority(task: TaskSummary, priority: string): Promise<void>;
+  sprintBoard(): Promise<SprintBoard>;
+  activeSprintNumber(): Promise<number | null>;
+  previewSprint(tasks: readonly SprintTask[]): Promise<SprintPreview>;
+  /** Starts the next sprint; `confirmations` are the codes of the preview warnings accepted. */
+  startSprint(
+    tasks: readonly SprintTask[],
+    confirmations: readonly string[],
+  ): Promise<SprintStarted>;
+  /** Adds the task to the active sprint, Not planned unless it was taken out of it before. */
+  addToActiveSprint(task: SprintTaskRef): Promise<void>;
+  removeFromActiveSprint(task: SprintTaskRef): Promise<void>;
 }
 
 export interface KanbaiClientOptions {
@@ -100,7 +156,11 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     return `/api/tasks/${encodeURIComponent(task.host)}/${repoPath}/${String(task.number)}${action}`;
   }
 
-  function write(method: 'PUT' | 'PATCH', path: string, body: unknown): Promise<unknown> {
+  function write(
+    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    path: string,
+    body: unknown,
+  ): Promise<unknown> {
     return call(path, {
       method,
       headers: { 'content-type': 'application/json' },
@@ -146,6 +206,83 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     async setPriority(task, priority) {
       await write('PUT', taskPath(task, '/priority'), { priority });
     },
+    async sprintBoard() {
+      const [active, backlog, sprints, team, capacity] = await Promise.all([
+        call('/api/sprints/active').then((body) => activeSprintSchema.parse(body)),
+        call('/api/backlog').then((body) => sprintBacklogSchema.parse(body)),
+        call('/api/sprints').then((body) => sprintsSchema.parse(body)),
+        call('/api/team').then((body) => teamSchema.parse(body)),
+        call('/api/capacity').then((body) => capacitySchema.parse(body)),
+      ]);
+      const members = active.tasks.map((task) => toSprintRow(task, task.planned));
+      const inSprint = new Set(members.map((task) => task.ref));
+      const next = (sprints.sprints[0]?.number ?? 0) + 1;
+      return {
+        active: active.sprint && { number: active.sprint.number, name: active.sprint.name },
+        next: { number: next, name: sprintTitle(next, team.team) },
+        members,
+        candidates: backlog.items
+          .filter((task) => task.estimate !== null && !inSprint.has(task.ref))
+          .map((task) => toSprintRow(task, null)),
+        capacity: capacity.sprints.map(({ sprint, plannedDoneSp }) => ({ sprint, plannedDoneSp })),
+      };
+    },
+    async activeSprintNumber() {
+      return sprintsSchema.parse(await call('/api/sprints')).activeSprint;
+    },
+    async previewSprint(tasks) {
+      const body = sprintPreviewSchema.parse(
+        await write('POST', '/api/sprints/preview', { selections: tasks.map(selection) }),
+      );
+      return {
+        sprint: body.sprint,
+        totalPlannedSp: body.totalPlannedSp,
+        // KanbAI answers each selection at the index it was sent at.
+        problems: body.selections.flatMap(({ violations }, index) => {
+          const ref = tasks[index]?.ref;
+          return ref === undefined || violations.length === 0
+            ? []
+            : [{ ref, messages: violations.map((violation) => violation.message) }];
+        }),
+        warnings: body.warnings,
+        errors: body.errors,
+        canStart: body.canStart,
+      };
+    },
+    async startSprint(tasks, confirmations) {
+      return sprintStartedSchema.parse(
+        await write('POST', '/api/sprints', {
+          selections: tasks.map(selection),
+          confirmations,
+        }),
+      );
+    },
+    async addToActiveSprint(task) {
+      await write('POST', '/api/sprints/active/tasks', taskRefBody(task));
+    },
+    async removeFromActiveSprint(task) {
+      await write('DELETE', '/api/sprints/active/tasks', taskRefBody(task));
+    },
+  };
+}
+
+function taskRefBody(task: SprintTaskRef) {
+  return { repo: { host: task.host, path: task.path }, number: task.number };
+}
+
+function selection(task: SprintTask) {
+  return { ...taskRefBody(task), plannedSp: task.plannedSp };
+}
+
+function toSprintRow(task: z.infer<typeof sprintRowSchema>, planned: boolean | null): SprintRow {
+  return {
+    ...toSummary(task),
+    status: task.status,
+    ready: task.ready,
+    readyReasons: task.readyReasons,
+    otherSprint: task.otherSprint,
+    nextSprint: task.nextSprint,
+    planned,
   };
 }
 

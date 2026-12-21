@@ -7,7 +7,11 @@ import { cardLabel } from '../cards.js';
 import ArtImage from './ArtImage.vue';
 import CardFace from './CardFace.vue';
 
-const props = defineProps<{ selected: Card | null; locked: boolean }>();
+const props = defineProps<{
+  selected: Card | null;
+  locked: boolean;
+  emotesOffNote?: string | null;
+}>();
 const emit = defineEmits<{ play: [card: Card | null]; emote: [emote: EmoteId] }>();
 
 const hint = computed(() =>
@@ -27,7 +31,7 @@ function onKey(event: KeyboardEvent) {
   const target = event.target;
   if (
     target instanceof Element &&
-    target.closest('input, textarea, select, [contenteditable="true"]')
+    target.closest('input, textarea, select, [contenteditable="true"], dialog')
   ) {
     return;
   }
@@ -79,7 +83,8 @@ onBeforeUnmount(() => {
     </div>
     <div class="mx-auto mt-3 flex max-w-4xl flex-wrap items-center justify-center gap-x-4 gap-y-1">
       <p class="text-xs text-text-muted">{{ hint }}</p>
-      <div class="flex gap-1 sm:gap-2" role="group" aria-label="Emotes">
+      <p v-if="emotesOffNote" class="text-xs text-text-muted">{{ emotesOffNote }}</p>
+      <div v-else class="flex gap-1 sm:gap-2" role="group" aria-label="Emotes">
         <button
           v-for="emote in EMOTES"
           :key="emote"

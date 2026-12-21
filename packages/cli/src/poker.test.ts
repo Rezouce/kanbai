@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   Room,
+  createKanbaiClient,
   createPokerApp,
   type KanbaiClient,
   type TaskDetails,
@@ -53,6 +54,10 @@ const DETAILS: TaskDetails = {
 };
 
 const kanbai: KanbaiClient = {
+  ...createKanbaiClient({
+    baseUrl: KANBAI,
+    fetch: () => Promise.reject(new TypeError('The room reads only the task above.')),
+  }),
   listTasks: () => Promise.resolve([TASK]),
   getTaskDetails: () => Promise.resolve(DETAILS),
   setStoryPoints: (task) => Promise.resolve(task),

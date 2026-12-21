@@ -4,22 +4,11 @@ import { computed, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeHost, jsonResponse } from '../fakeHost.js';
 import { provideRoom } from '../room.js';
-import { testRoom } from '../testRoom.js';
+import { testPlayer, testRoom, testSnapshot } from '../testRoom.js';
 import { toasts } from '../toasts.js';
 import PokerTable from './PokerTable.vue';
 
-const player = (id: string, name: string): PlayerView => ({
-  id,
-  name,
-  avatar: 'fox',
-  online: true,
-  spectator: false,
-  voted: false,
-  card: null,
-  hits: 0,
-  ai: false,
-  reason: null,
-});
+const player = (id: string, name: string): PlayerView => testPlayer({ id, name });
 
 const TASK: TaskSummary = {
   ref: 'acme/api#12',
@@ -34,19 +23,7 @@ const TASK: TaskSummary = {
   missingStoryPoints: true,
 };
 
-const ROOM: RoomSnapshot = {
-  open: true,
-  name: 'Refinement',
-  phase: 'voting',
-  round: 1,
-  autoReveal: false,
-  task: null,
-  players: [player('p-ada', 'Ada'), player('p-bob', 'Bob')],
-  decisions: [],
-  queueVersion: 0,
-  decisionCount: 0,
-  timerEndsAt: null,
-};
+const ROOM = testSnapshot({ players: [player('p-ada', 'Ada'), player('p-bob', 'Bob')] });
 
 function mountTable(options: {
   isHost: boolean;
@@ -144,6 +121,21 @@ describe('PokerTable seat menu', () => {
     await flushPromises();
 
     expect(react).toHaveBeenCalledWith('p-ada', 'tomato');
+  });
+
+  it('opens no seat menu while the facilitator has throws off, except for a removal', async () => {
+    const off = { ...ROOM, interactions: false };
+    const player = mountTable({ isHost: false, playerId: 'p-bob', snapshot: off });
+    await player.table.get('[data-seat="p-ada"]').trigger('click');
+
+    expect(player.table.find('[data-seat-menu]').exists()).toBe(false);
+    expect(player.table.get('[data-seat="p-ada"]').attributes('title')).toBe('Ada');
+    player.table.unmount();
+
+    const facilitator = mountTable({ isHost: true, playerId: 'p-ada', snapshot: off });
+    await facilitator.table.get('[data-seat="p-bob"]').trigger('click');
+    expect(facilitator.table.findAll('[data-throw]')).toHaveLength(0);
+    expect(facilitator.table.find('[data-remove-player]').exists()).toBe(true);
   });
 });
 

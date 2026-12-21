@@ -270,6 +270,9 @@ importers:
       '@kanbai/server':
         specifier: workspace:*
         version: link:../server
+      '@kanbai/sprint-planning':
+        specifier: workspace:*
+        version: link:../sprint-planning
       '@kanbai/web':
         specifier: workspace:*
         version: link:../web
@@ -334,6 +337,9 @@ importers:
       '@hono/zod-validator':
         specifier: 0.9.1
         version: 0.9.1(hono@4.13.23)(zod@4.6.7)
+      '@kanbai/sprint-planning':
+        specifier: workspace:*
+        version: link:../sprint-planning
       hono:
         specifier: 4.13.23
         version: 4.13.23
@@ -359,6 +365,9 @@ importers:
       '@kanbai/markdown':
         specifier: workspace:*
         version: link:../markdown
+      '@kanbai/sprint-planning':
+        specifier: workspace:*
+        version: link:../sprint-planning
       hono:
         specifier: 4.13.23
         version: 4.13.23
@@ -419,11 +428,16 @@ importers:
         specifier: 4.23.15
         version: 4.23.15
 
+  packages/sprint-planning: {}
+
   packages/web:
     dependencies:
       '@kanbai/markdown':
         specifier: workspace:*
         version: link:../markdown
+      '@kanbai/sprint-planning':
+        specifier: workspace:*
+        version: link:../sprint-planning
       hono:
         specifier: 4.13.23
         version: 4.13.23

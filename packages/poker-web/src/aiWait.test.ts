@@ -1,35 +1,13 @@
 import type { PlayerView, RoomSnapshot } from '@kanbai/poker-server/protocol';
 import { describe, expect, it } from 'vitest';
 import { aiHoldingTheRound } from './aiWait.js';
+import { testPlayer, testSnapshot } from './testRoom.js';
 
-const seat = (name: string, extra: Partial<PlayerView> = {}): PlayerView => ({
-  id: name.toLowerCase(),
-  name,
-  avatar: 'fox',
-  online: true,
-  spectator: false,
-  voted: false,
-  card: null,
-  hits: 0,
-  ai: false,
-  reason: null,
-  ...extra,
-});
+const seat = (name: string, extra: Partial<PlayerView> = {}): PlayerView =>
+  testPlayer({ id: name.toLowerCase(), name, ...extra });
 
-const room = (players: PlayerView[], extra: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
-  open: true,
-  name: 'Refinement',
-  phase: 'voting',
-  round: 1,
-  autoReveal: true,
-  task: null,
-  queueVersion: 0,
-  decisionCount: 0,
-  players,
-  decisions: [],
-  timerEndsAt: null,
-  ...extra,
-});
+const room = (players: PlayerView[], extra: Partial<RoomSnapshot> = {}): RoomSnapshot =>
+  testSnapshot({ autoReveal: true, players, ...extra });
 
 const names = (players: PlayerView[]) => players.map((player) => player.name);
 

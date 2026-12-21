@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@kanbai/markdown": "workspace:*",
+    "@kanbai/sprint-planning": "workspace:*",
     "hono": "4.13.23",
     "vue": "3.5.46",
     "zod": "4.6.7"

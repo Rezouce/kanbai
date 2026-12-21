@@ -11,6 +11,8 @@ const paths = {
   reveal: 'M2 12Q12 -3 22 12Q12 27 2 12Z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   chevron: 'M6 9l6 6 6-6',
   next: 'M4 12h16m-7-7 7 7-7 7',
+  back: 'M20 12H4m7-7-7 7 7 7',
+  sprint: 'M4 6h16M4 12h10M4 18h6 M17 15l3 3-3 3',
 };
 
 defineProps<{ name: keyof typeof paths; size?: number }>();

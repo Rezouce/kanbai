@@ -1,12 +1,12 @@
 import {
-  DECK,
   POKER_REQUEST_HEADER,
+  detailsStateSchema,
+  lobbySchema,
+  roomSnapshotSchema,
   type DetailsState,
   type Lobby,
   type RoomSnapshot,
   type SeatResponse,
-  type TaskDetails,
-  type TaskSummary,
 } from '@kanbai/poker-server/protocol';
 import { z } from 'zod';
 import { refuse } from '@kanbai/core';
@@ -14,72 +14,6 @@ import { CliError, EXIT_CODES, UsageError } from './errors.js';
 import { DEFAULT_PORT } from './serve.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
-
-const taskSummarySchema = z.object({
-  ref: z.string(),
-  host: z.string(),
-  path: z.string(),
-  number: z.number(),
-  title: z.string(),
-  url: z.string(),
-  type: z.string().nullable(),
-  priority: z.string(),
-  estimate: z.number().nullable(),
-  missingStoryPoints: z.boolean(),
-}) satisfies z.ZodType<TaskSummary>;
-
-const cardSchema = z.enum(DECK);
-
-const playerSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  avatar: z.string(),
-  online: z.boolean(),
-  spectator: z.boolean(),
-  voted: z.boolean(),
-  card: cardSchema.nullable(),
-  hits: z.number(),
-  ai: z.boolean().default(false),
-  reason: z.string().nullable().default(null),
-});
-
-const lobbySchema = z.object({
-  open: z.boolean(),
-  name: z.string().nullable(),
-  playerCount: z.number(),
-}) satisfies z.ZodType<Lobby>;
-
-const snapshotSchema = z.object({
-  open: z.boolean(),
-  name: z.string().nullable(),
-  phase: z.enum(['voting', 'revealed']),
-  round: z.number(),
-  autoReveal: z.boolean(),
-  task: taskSummarySchema.nullable(),
-  queueVersion: z.number(),
-  decisionCount: z.number(),
-  players: z.array(playerSchema),
-  decisions: z.array(z.object({ task: taskSummarySchema, points: z.number(), at: z.string() })),
-  timerEndsAt: z.string().nullable(),
-}) satisfies z.ZodType<RoomSnapshot>;
-
-const taskDetailsSchema = taskSummarySchema.extend({
-  status: z.string(),
-  assignee: z.object({ login: z.string(), name: z.string().nullable() }).nullable(),
-  description: z.string(),
-  definitionOfDone: z.string().nullable(),
-  uploadsUrl: z.string().nullable(),
-  types: z.array(z.string()),
-}) satisfies z.ZodType<TaskDetails>;
-
-const detailsStateSchema = z
-  .object({
-    ref: z.string(),
-    details: taskDetailsSchema.nullable(),
-    loading: z.boolean(),
-    error: z.string().nullable(),
-  })
-  .nullable() satisfies z.ZodType<DetailsState | null>;
 
 const joinSchema = z.object({
   playerId: z.string().min(1),
@@ -316,10 +250,10 @@ export function createPokerClient(
           message: 'Join the room again.',
           details: { url },
         });
-      return parse(snapshotSchema, body);
+      return parse(roomSnapshotSchema, body);
     },
     details: async (token) =>
-      parse(detailsStateSchema, (await call('/api/details', { token })).body),
+      parse(detailsStateSchema.nullable(), (await call('/api/details', { token })).body),
     seat: async (token) => parse(seatSchema, (await call('/api/seat', { token })).body),
     join: async (body) => {
       if (!invite)

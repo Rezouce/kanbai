@@ -3,6 +3,8 @@
  * module (`@kanbai/poker-server/protocol`).
  */
 
+import { z } from 'zod';
+
 export const DECK = [
   '0',
   '0.5',
@@ -84,6 +86,13 @@ export const TIMER_SECONDS = [30, 60] as const;
  * `protocol.test.ts` keeps this copy equal to the core list.
  */
 export const PRIORITIES = ['critical', 'high', 'normal', 'low'] as const;
+
+export function priorityRank(priority: string): number {
+  const rank = PRIORITIES.findIndex((known) => known === priority);
+  return rank === -1 ? PRIORITIES.length : rank;
+}
+
+export const INTERACTION_PAUSE_MINUTES = [5, 15] as const;
 
 /** A room or player name as the room keeps it: spaces collapsed, trimmed, then cut to this length. */
 export const MAX_ROOM_NAME_LENGTH = 60;
@@ -208,7 +217,57 @@ export interface RoomSnapshot {
   readonly queueVersion: number;
   /** When the facilitator's timer reveals the cards, null without a timer. */
   readonly timerEndsAt: string | null;
+  /** Emotes and thrown items are allowed. The facilitator turns them off, or pauses them. */
+  readonly interactions: boolean;
+  /** When a pause ends and they come back, null unless paused. */
+  readonly interactionsBackAt: string | null;
 }
+
+/**
+ * How the web app and `kanbai poker` read what the room sends. A field added after a release takes
+ * a `.default()`, so a newer `kanbai` still reads an older room.
+ */
+export const taskSummarySchema = z.object({
+  ref: z.string(),
+  host: z.string(),
+  path: z.string(),
+  number: z.number(),
+  title: z.string(),
+  url: z.string(),
+  type: z.string().nullable(),
+  priority: z.string(),
+  estimate: z.number().nullable(),
+  missingStoryPoints: z.boolean(),
+}) satisfies z.ZodType<TaskSummary>;
+
+export const playerViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  avatar: z.string(),
+  online: z.boolean(),
+  spectator: z.boolean(),
+  voted: z.boolean(),
+  card: z.enum(DECK).nullable(),
+  hits: z.number(),
+  ai: z.boolean().default(false),
+  reason: z.string().nullable().default(null),
+}) satisfies z.ZodType<PlayerView>;
+
+export const roomSnapshotSchema = z.object({
+  open: z.boolean(),
+  name: z.string().nullable(),
+  phase: z.enum(['voting', 'revealed']),
+  round: z.number(),
+  autoReveal: z.boolean(),
+  task: taskSummarySchema.nullable(),
+  players: z.array(playerViewSchema),
+  decisions: z.array(z.object({ task: taskSummarySchema, points: z.number(), at: z.string() })),
+  decisionCount: z.number(),
+  queueVersion: z.number(),
+  timerEndsAt: z.string().nullable(),
+  interactions: z.boolean().default(true),
+  interactionsBackAt: z.string().nullable().default(null),
+}) satisfies z.ZodType<RoomSnapshot>;
 
 export interface Reaction {
   readonly id: number;
@@ -226,6 +285,79 @@ export interface Emote {
 /** `GET /api/host/queue`: the tasks waiting after the current one, for the facilitator only. */
 export interface QueueResponse {
   readonly queue: readonly TaskSummary[];
+}
+
+export interface SprintTask {
+  readonly ref: string;
+  readonly host: string;
+  readonly path: string;
+  readonly number: number;
+  readonly plannedSp: number | null;
+}
+
+export type SprintTaskRef = Pick<SprintTask, 'ref' | 'host' | 'path' | 'number'>;
+
+/** A task of the sprint planner, with what KanbAI says about it joining a sprint. */
+export interface SprintRow extends TaskSummary {
+  readonly status: string;
+  readonly ready: boolean;
+  readonly readyReasons: readonly SprintMessage[];
+  /** The open sprint of another team it is in, null when none. */
+  readonly otherSprint: string | null;
+  /** Queued for the next sprint (`next-sprint` label). */
+  readonly nextSprint: boolean;
+  /** In the active sprint: whether it was planned at the start. Null outside it. */
+  readonly planned: boolean | null;
+}
+
+/** `GET /api/host/sprint`: what the sprint planner starts from. */
+export interface SprintBoard {
+  /** The active sprint, null when none is open. */
+  readonly active: { readonly number: number; readonly name: string } | null;
+  /** Name of the sprint a start creates. */
+  readonly next: { readonly number: number; readonly name: string };
+  /** The tasks of the active sprint, open and closed. */
+  readonly members: readonly SprintRow[];
+  /** The open backlog tasks with an estimate, outside the active sprint. */
+  readonly candidates: readonly SprintRow[];
+  /** Planned Done SP of the last closed sprints, most recent first. */
+  readonly capacity: readonly { readonly sprint: number; readonly plannedDoneSp: number }[];
+}
+
+export interface SprintMessage {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** `POST /api/host/sprint/preview`: KanbAI's checks of a start, nothing written. */
+export interface SprintPreview {
+  readonly sprint: number;
+  readonly totalPlannedSp: number;
+  /** What keeps each task out of the sprint, by `ref`; only the tasks with a problem. */
+  readonly problems: readonly { readonly ref: string; readonly messages: readonly string[] }[];
+  /** To confirm before starting. */
+  readonly warnings: readonly SprintMessage[];
+  /** Prevent any start. */
+  readonly errors: readonly SprintMessage[];
+  readonly canStart: boolean;
+}
+
+/** `POST /api/host/sprint/start`. */
+export interface SprintStarted {
+  readonly sprint: number;
+  readonly totalPlannedSp: number;
+}
+
+export type SprintChange = 'add' | 'remove';
+
+/** `POST /api/host/sprint/apply`: the additions and removals KanbAI made, and the ones it refused. */
+export interface SprintApplied {
+  readonly applied: readonly { readonly ref: string; readonly change: SprintChange }[];
+  readonly refused: readonly {
+    readonly ref: string;
+    readonly change: SprintChange;
+    readonly message: string;
+  }[];
 }
 
 export interface TaskDetails extends TaskSummary {
@@ -252,6 +384,28 @@ export interface Lobby {
   readonly name: string | null;
   readonly playerCount: number;
 }
+
+export const taskDetailsSchema = taskSummarySchema.extend({
+  status: z.string(),
+  assignee: z.object({ login: z.string(), name: z.string().nullable() }).nullable(),
+  description: z.string(),
+  definitionOfDone: z.string().nullable(),
+  uploadsUrl: z.string().nullable(),
+  types: z.array(z.string()),
+}) satisfies z.ZodType<TaskDetails>;
+
+export const detailsStateSchema = z.object({
+  ref: z.string(),
+  details: taskDetailsSchema.nullable(),
+  loading: z.boolean(),
+  error: z.string().nullable(),
+}) satisfies z.ZodType<DetailsState>;
+
+export const lobbySchema = z.object({
+  open: z.boolean(),
+  name: z.string().nullable(),
+  playerCount: z.number(),
+}) satisfies z.ZodType<Lobby>;
 
 /**
  * `POST /api/invite`: the team invitation, for an invitation ticket of the KanbAI on the same

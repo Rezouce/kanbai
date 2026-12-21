@@ -270,8 +270,10 @@ onBeforeUnmount(() => {
   timers.forEach(clearTimeout);
 });
 
-const canOpenSeat = (player: PlayerView) =>
-  !isMe(player) && (room.playerId.value !== null || room.isHost.value);
+const throwing = computed(
+  () => room.playerId.value !== null && snapshot.value?.interactions !== false,
+);
+const canOpenSeat = (player: PlayerView) => !isMe(player) && (throwing.value || room.isHost.value);
 
 function dismissMenu(event: Event) {
   if (event.target instanceof Element && event.target.closest('[data-seat], [data-seat-menu]'))
@@ -316,7 +318,8 @@ async function removePlayer(player: PlayerView) {
 
 function seatTitle(player: PlayerView): string {
   if (isMe(player)) return 'You';
-  if (room.playerId.value === null) return `Remove ${player.name} from the table`;
+  if (!throwing.value)
+    return room.isHost.value ? `Remove ${player.name} from the table` : player.name;
   return room.isHost.value
     ? `Throw something at ${player.name}, or remove them`
     : `Throw something at ${player.name}`;
@@ -633,7 +636,7 @@ async function decide(points: number) {
       role="group"
       :aria-label="seatTitle(throwAt)"
     >
-      <template v-if="room.playerId.value !== null">
+      <template v-if="throwing">
         <button
           v-for="item in THROWABLES"
           :key="item"
@@ -648,11 +651,7 @@ async function decide(points: number) {
         </button>
       </template>
       <template v-if="room.isHost.value">
-        <span
-          v-if="room.playerId.value !== null"
-          class="mx-0.5 h-6 w-px bg-border"
-          aria-hidden="true"
-        />
+        <span v-if="throwing" class="mx-0.5 h-6 w-px bg-border" aria-hidden="true" />
         <button
           type="button"
           data-remove-player

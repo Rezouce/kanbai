@@ -10,6 +10,7 @@ import PokerIcon from './components/PokerIcon.vue';
 import PokerTable from './components/PokerTable.vue';
 import SidePanel from './components/SidePanel.vue';
 import { flyCard } from './effects.js';
+import { interactionsNote } from './interactions.js';
 import { useRoom } from './room.js';
 import { muted, sounds } from './sounds.js';
 import { dismissToast, toasts } from './toasts.js';
@@ -164,6 +165,7 @@ async function stopRenaming(keep: boolean, refocus: boolean) {
       class="sticky bottom-0"
       :selected="room.myCard.value"
       :locked="snapshot?.phase === 'revealed'"
+      :emotes-off-note="snapshot ? interactionsNote(snapshot) : null"
       @play="play"
       @emote="room.emote"
     />

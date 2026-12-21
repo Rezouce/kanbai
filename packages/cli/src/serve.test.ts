@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Room, createPokerApp, type KanbaiClient } from '@kanbai/poker-server';
+import { Room, createKanbaiClient, createPokerApp } from '@kanbai/poker-server';
 import { DEFAULT_PORT as SERVER_DEFAULT_PORT, type RunningServer } from '@kanbai/server';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
@@ -25,15 +25,10 @@ const POKER_ENV = {
 };
 
 function redeem(key: string, ticket: string): Promise<Response> {
-  const unused = () => Promise.reject(new Error('The launch reads nothing from KanbAI.'));
-  const kanbai: KanbaiClient = {
-    listTasks: unused,
-    getTaskDetails: unused,
-    setStoryPoints: unused,
-    editContent: unused,
-    setType: unused,
-    setPriority: unused,
-  };
+  const kanbai = createKanbaiClient({
+    baseUrl: 'http://127.0.0.1:4242',
+    fetch: () => Promise.reject(new TypeError('The launch reads nothing from KanbAI.')),
+  });
   const room = createPokerApp({ room: new Room(), kanbai, hostKey: key });
   return Promise.resolve(
     room.request('http://localhost:4343/api/launch', {

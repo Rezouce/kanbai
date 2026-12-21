@@ -288,6 +288,82 @@ describe('Room', () => {
     expect(events.filter((event) => event.type === 'emote')).toHaveLength(6);
   });
 
+  it('refuses throws and emotes while the facilitator has them off, and takes them again once on', () => {
+    const { room, events, join, last } = setup();
+    const ada = join('Ada');
+    join('Bob');
+    const bobId = last().players[1]?.id ?? '';
+    room.react(ada, bobId, THROWABLES[0]);
+    room.emote(ada, EMOTES[0]);
+
+    room.setInteractions(false);
+
+    expect(last()).toMatchObject({ interactions: false, interactionsBackAt: null });
+    expect(refusalOf(() => room.react(ada, bobId, THROWABLES[0]))).toBe('interactions-off');
+    expect(refusalOf(() => room.emote(ada, EMOTES[0]))).toBe('interactions-off');
+    room.setInteractions(true);
+    room.emote(ada, EMOTES[1]);
+    expect(
+      events.filter((event) => event.type === 'emote' || event.type === 'reaction'),
+    ).toHaveLength(3);
+  });
+
+  it('brings throws and emotes back by themselves when a pause ends', () => {
+    const { room, join, last, tick } = setup();
+    const ada = join('Ada');
+
+    room.setInteractions(false, 5);
+    expect(last()).toMatchObject({
+      interactions: false,
+      interactionsBackAt: new Date(300_000).toISOString(),
+    });
+    tick(299_000);
+    expect(refusalOf(() => room.emote(ada, EMOTES[0]))).toBe('interactions-off');
+    tick(1_000);
+
+    expect(last()).toMatchObject({ interactions: true, interactionsBackAt: null });
+    expect(refusalOf(() => room.emote(ada, EMOTES[0]))).toBeNull();
+  });
+
+  it('keeps throws and emotes off when the facilitator turns them off during a pause', () => {
+    const { room, last, tick } = setup();
+
+    room.setInteractions(false, 5);
+    room.setInteractions(false);
+    tick(300_000);
+
+    expect(last()).toMatchObject({ interactions: false, interactionsBackAt: null });
+  });
+
+  it('turns throws and emotes back on for the next session', () => {
+    const { room } = setup();
+    room.setInteractions(false, 15);
+
+    room.close();
+
+    expect(room.snapshot()).toMatchObject({ interactions: true, interactionsBackAt: null });
+  });
+
+  it('orders the queue by priority, critical first, keeping the backlog order within one', () => {
+    const { room } = setup();
+    const withPriority = (number: number, priority: string) => ({ ...task(number), priority });
+    room.startTask(task(9));
+    room.enqueue([
+      withPriority(1, 'low'),
+      withPriority(2, 'high'),
+      withPriority(3, 'urgent'),
+      withPriority(4, 'critical'),
+      withPriority(5, 'normal'),
+      withPriority(6, 'high'),
+    ]);
+    const version = room.snapshot().queueVersion;
+
+    room.sortQueue();
+
+    expect(room.queued().map((queued) => queued.number)).toEqual([4, 2, 6, 5, 1, 3]);
+    expect(room.snapshot()).toMatchObject({ queueVersion: version + 1, task: { number: 9 } });
+  });
+
   it('refuses a blank name, and trims long ones', () => {
     const { room, last } = setup();
     expect(() => room.join('   ')).toThrow('Pick a name.');

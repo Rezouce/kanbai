@@ -21,7 +21,7 @@ import {
   type BacklogItem,
   type Priority,
 } from './backlog.js';
-import { parseStoryPoints } from '../../decimal.js';
+import { parseStoryPoints } from '@kanbai/sprint-planning';
 import { repoHostPath } from '../repositories/repositories.js';
 
 /**

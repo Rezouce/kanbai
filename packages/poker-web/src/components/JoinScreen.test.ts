@@ -1,24 +1,12 @@
-import { AVATARS, type Lobby, type RoomSnapshot } from '@kanbai/poker-server/protocol';
+import { AVATARS, type Lobby } from '@kanbai/poker-server/protocol';
 import { flushPromises, mount } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 import { provideRoom } from '../room.js';
-import { testRoom } from '../testRoom.js';
+import { testRoom, testSnapshot } from '../testRoom.js';
 import JoinScreen from './JoinScreen.vue';
 
-const OPEN_ROOM: RoomSnapshot = {
-  open: true,
-  name: 'Refinement',
-  phase: 'voting',
-  round: 1,
-  autoReveal: false,
-  task: null,
-  players: [],
-  decisions: [],
-  queueVersion: 0,
-  decisionCount: 0,
-  timerEndsAt: null,
-};
+const OPEN_ROOM = testSnapshot();
 
 function mountJoin(
   savedAvatar: string | null,

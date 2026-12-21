@@ -7,13 +7,7 @@ import { pointsLabel } from '../cards.js';
 import { useRoom } from '../room.js';
 import { toast, toastError } from '../toasts.js';
 import PokerIcon from './PokerIcon.vue';
-
-const PRIORITY_PILLS: Record<string, string> = {
-  critical: 'bg-danger-soft text-danger-text',
-  high: 'bg-tint-orange-bg text-tint-orange-fg',
-  normal: 'bg-tint-blue-bg text-tint-blue-fg',
-  low: 'bg-surface-muted text-text-secondary',
-};
+import PriorityPill from './PriorityPill.vue';
 
 const FIELDS = ['title', 'type', 'priority', 'description', 'definitionOfDone'] as const;
 type Field = (typeof FIELDS)[number];
@@ -365,9 +359,7 @@ async function save() {
         >
           {{ details.type }}
         </span>
-        <span class="rounded-full px-2 py-0.5" :class="PRIORITY_PILLS[details.priority] ?? ''">
-          {{ details.priority }}
-        </span>
+        <PriorityPill :priority="details.priority" class="px-2 py-0.5" />
         <span class="rounded-full bg-surface-muted px-2 py-0.5 text-text-secondary">
           {{ details.status }}
         </span>

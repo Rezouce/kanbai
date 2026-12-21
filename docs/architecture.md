@@ -42,19 +42,20 @@ All UI text, generated forge content, code and docs are in **English**.
 
 ## Packages
 
-| Path                    | Name                   | Content                                                                                                                                                                                                                                        |
-| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core`         | `@kanbai/core`         | Domain types, label conventions, `.kanbai.yaml`, issue template, comment formats, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue.                                                                                |
-| `packages/forges`       | `@kanbai/forges`       | GitHub and GitLab implementations of `ForgeClient`, token discovery through `gh` / `glab`, `createServices` (composition root of the CLI and the server), `describeError`.                                                                     |
-| `packages/server`       | `@kanbai/server`       | Hono app exposing the services as a JSON API, serving the built web app. Exports its `AppType` for `hc`.                                                                                                                                       |
-| `packages/web`          | `@kanbai/web`          | Vue app.                                                                                                                                                                                                                                       |
-| `packages/cli`          | `kanbai`               | The only published package. Bin `kanbai`: task, repo and sprint commands, which need no server, and `kanbai serve` (starts the server with the bundled web app).                                                                               |
-| `packages/poker-server` | `@kanbai/poker-server` | Scrum poker room for the LAN (Hono, in memory, live updates by SSE). Reads the backlog and writes estimates through KanbAI's HTTP API; holds no forge token. Private.                                                                          |
-| `packages/poker-web`    | `@kanbai/poker-web`    | Vue app of the poker room, served by `poker-server`. Private.                                                                                                                                                                                  |
-| `packages/markdown`     | `@kanbai/markdown`     | Forge Markdown rendered to HTML safe for `v-html` (markdown-it, DOMPurify, relative URLs resolved against the issue). Browser only: DOMPurify needs `window`. Private.                                                                         |
-| `packages/docker-up`    | `@kanbai/docker-up`    | Host side of `docker-up.sh` (see [Scrum poker](#scrum-poker)): configuration folder, forge tokens, poker key and LAN origin for `docker compose`. One bundled `docker-up.mjs`, exported by the `docker-up` stage of the `Dockerfile`. Private. |
+| Path                       | Name                      | Content                                                                                                                                                                                                                                        |
+| -------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`            | `@kanbai/core`            | Domain types, label conventions, `.kanbai.yaml`, issue template, comment formats, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue.                                                                                |
+| `packages/forges`          | `@kanbai/forges`          | GitHub and GitLab implementations of `ForgeClient`, token discovery through `gh` / `glab`, `createServices` (composition root of the CLI and the server), `describeError`.                                                                     |
+| `packages/server`          | `@kanbai/server`          | Hono app exposing the services as a JSON API, serving the built web app. Exports its `AppType` for `hc`.                                                                                                                                       |
+| `packages/web`             | `@kanbai/web`             | Vue app.                                                                                                                                                                                                                                       |
+| `packages/cli`             | `kanbai`                  | The only published package. Bin `kanbai`: task, repo and sprint commands, which need no server, and `kanbai serve` (starts the server with the bundled web app).                                                                               |
+| `packages/poker-server`    | `@kanbai/poker-server`    | Scrum poker room for the LAN (Hono, in memory, live updates by SSE). Reads the backlog and writes estimates through KanbAI's HTTP API; holds no forge token. Private.                                                                          |
+| `packages/poker-web`       | `@kanbai/poker-web`       | Vue app of the poker room, served by `poker-server`. Private.                                                                                                                                                                                  |
+| `packages/markdown`        | `@kanbai/markdown`        | Forge Markdown rendered to HTML safe for `v-html` (markdown-it, DOMPurify, relative URLs resolved against the issue). Browser only: DOMPurify needs `window`. Private.                                                                         |
+| `packages/sprint-planning` | `@kanbai/sprint-planning` | Sprint helpers shared by `web`, `poker-web` and `poker-server`: sprint names, capacity average, story points as typed, why a task cannot join a sprint. No dependency. Private.                                                                |
+| `packages/docker-up`       | `@kanbai/docker-up`       | Host side of `docker-up.sh` (see [Scrum poker](#scrum-poker)): configuration folder, forge tokens, poker key and LAN origin for `docker compose`. One bundled `docker-up.mjs`, exported by the `docker-up` stage of the `Dockerfile`. Private. |
 
-Dependency direction: `core` ← `forges` ← `server` ← `cli`; `web` depends only on `server` types (for `hc`), on `markdown` and on its own code. `poker-server` reaches KanbAI over HTTP only (its dev and test dependencies on `core`, `forges` and `server` start a KanbAI on the fake forge); `poker-web` imports only `@kanbai/poker-server/protocol`, which has no Node import, `@kanbai/markdown`, and the type `PokerAppType` from `@kanbai/poker-server` for `hc`. `markdown` depends on no workspace package and needs a browser: `core`, `forges`, `server`, `cli` and `poker-server` never import it. `cli` imports `@kanbai/poker-server/protocol` too (bundled like the other workspace packages, its tests start a room in memory) and reaches a poker room over HTTP only, for the `kanbai poker` commands. `docker-up` imports `core` and `forges` and inlines them in its bundle; no package imports it.
+Dependency direction: `core` ← `forges` ← `server` ← `cli`; `web` depends only on `server` types (for `hc`), on `markdown`, `sprint-planning` and on its own code. `poker-server` reaches KanbAI over HTTP only (its dev and test dependencies on `core`, `forges` and `server` start a KanbAI on the fake forge); `poker-web` imports only `@kanbai/poker-server/protocol`, which has no Node import, `@kanbai/markdown`, `@kanbai/sprint-planning`, and the type `PokerAppType` from `@kanbai/poker-server` for `hc`. `sprint-planning` (sprint names, capacity average, story points as typed, why a task cannot join a sprint) depends on nothing and runs anywhere: `web`, `poker-web` and `poker-server` share it, and `kanbai` bundles it. `markdown` depends on no workspace package and needs a browser: `core`, `forges`, `server`, `cli` and `poker-server` never import it. `cli` imports `@kanbai/poker-server/protocol` too (bundled like the other workspace packages, its tests start a room in memory) and reaches a poker room over HTTP only, for the `kanbai poker` commands. `docker-up` imports `core` and `forges` and inlines them in its bundle; no package imports it.
 
 How a call travels at run time (the dependency direction above says which package imports which):
 
@@ -286,6 +287,23 @@ out. Relaunch from KanbAI to resume. The lobby sees only the session name, open 
 count. Anyone with the current invitation can join and see issues and results. The pending queue
 is private to the facilitator. Replacing the link or removing a player invalidates outstanding
 invitations and preserves other seats. Ending the session clears all seats and both grants.
+
+The facilitator's lists show each task's priority. The backlog arrives in KanbAI's backlog
+order, critical first. **Sort by priority** sorts the queue, keeping the order within one
+priority. **Plan the sprint** opens the sprint planner, a dialog with two columns: the open
+backlog tasks with an estimate on the left, the sprint on the right, with its total and the
+average capacity of the last closed sprints (`GET /api/capacity`). Tasks move between them with
+their arrow or by drag and drop, and nothing reaches KanbAI before the facilitator confirms.
+Without an active sprint, the planner starts with the Ready tasks queued for the next sprint,
+asks `POST /api/sprints/preview` on every change, shows what keeps a task out and the warnings
+to accept, then starts the sprint with `POST /api/sprints`, the planned SP as typed (the
+estimate by default). While a sprint is active, it starts from the sprint's tasks
+(`GET /api/sprints/active`); Apply sends each addition and removal to
+`POST`/`DELETE /api/sprints/active/tasks`, after checking that the sprint is still the active one
+(409 `sprint-changed`). An added task joins as Not planned; a closed task stays in its sprint;
+a refused change stays staged under KanbAI's message. The facilitator can also turn emotes and thrown items
+off, or pause them for 5 or 15 minutes. The room then refuses them (409 `interactions-off`) until
+they come back, and turns them back on when the session ends.
 
 `POST /api/poker/invite` signs a second kind of single-use ticket, over an `invite.` prefix: the
 room trades it (`POST /api/invite`) for the current team invitation only, so an agent on the

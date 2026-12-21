@@ -118,9 +118,12 @@ kanbai --version
    kanbai repo add https://gitlab.example.com/group/web --forge gitlab   # self-hosted host
    ```
 
-   In a shared repository, pick your team (also on the Repositories screen of the web UI). The
-   backlog, the Kanban and the sprints then show the tasks of your team; a task without team stays
-   visible to everyone, flagged as needing attention.
+   If your team names its sprints (`Sprint 4 · api`), pick your team (also on the Repositories
+   screen of the web UI), even when no repository is shared. Everyone who works on these sprints
+   needs the same team: without one, KanbAI shows only sprints without a team, and warns when it
+   finds only team sprints. In a shared repository, the backlog and the Kanban then also show only
+   the tasks of your team; a task without team stays visible to everyone, flagged as needing
+   attention.
 
    ```bash
    kanbai team api

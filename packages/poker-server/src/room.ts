@@ -53,8 +53,6 @@ export interface RoomOptions {
    * network blip is not leaving. 5 s by default.
    */
   readonly disconnectGraceMs?: number;
-  /** How long an AI seat's token works, from its join. `AI_SEAT_HOURS` by default. */
-  readonly aiSeatMs?: number;
 }
 
 interface Player {
@@ -77,6 +75,7 @@ const MAX_PLAYERS = 40;
 const MAX_SENT_PER_WINDOW = 6;
 const SENT_WINDOW_MS = 2_000;
 const MAX_DECISIONS = 50;
+const AI_SEAT_MS = AI_SEAT_HOURS * 3_600_000;
 
 function defaultSchedule(run: () => void, ms: number): () => void {
   const timer = setTimeout(run, ms);
@@ -98,7 +97,6 @@ export class Room {
   private readonly randomToken: () => string;
   private readonly schedule: (run: () => void, ms: number) => () => void;
   private readonly disconnectGraceMs: number;
-  private readonly aiSeatMs: number;
   private isOpen = false;
   private name: string | null = null;
   private phase: Phase = 'voting';
@@ -124,7 +122,6 @@ export class Room {
     this.randomToken = options.randomToken ?? (() => randomBytes(18).toString('base64url'));
     this.schedule = options.schedule ?? defaultSchedule;
     this.disconnectGraceMs = options.disconnectGraceMs ?? 5_000;
-    this.aiSeatMs = options.aiSeatMs ?? AI_SEAT_HOURS * 3_600_000;
   }
 
   subscribe(listener: (event: RoomEvent) => void): () => void {
@@ -226,7 +223,7 @@ export class Room {
       avatar: avatar ?? AVATARS[(index - 1) % AVATARS.length] ?? AVATARS[0],
       spectator: false,
       ai,
-      expiresAt: ai ? this.now() + this.aiSeatMs : null,
+      expiresAt: ai ? this.now() + AI_SEAT_MS : null,
       card: null,
       reason: null,
       hits: 0,

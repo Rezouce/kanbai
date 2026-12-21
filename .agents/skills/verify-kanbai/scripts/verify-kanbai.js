@@ -802,6 +802,13 @@ async function cli(args) {
   return result.status ?? 1;
 }
 
+function answers(url) {
+  return fetch(`${url}/api/health`).then(
+    () => true,
+    () => false,
+  );
+}
+
 async function cleanup(args) {
   const run = runId(args);
   const dirs = paths(run);
@@ -809,22 +816,12 @@ async function cleanup(args) {
     console.log(`run ${run}: no instance left to stop`);
   } else {
     const state = readState(run);
-    if (state.docker) {
-      await cleanupDocker(state);
-      rmSync(dirs.run, { recursive: true, force: true });
-      const kept = existsSync(dirs.evidence) ? readdirSync(dirs.evidence) : [];
-      console.log(`evidence kept in ${dirs.evidence}: ${kept.length} entries`);
-      return 0;
-    }
-    const processes = [...(state.poker ? [state.poker] : []), state];
+    if (state.docker) await cleanupDocker(state);
+    const processes = state.docker ? [] : [...(state.poker ? [state.poker] : []), state];
     for (const { pid, identity, url } of processes) {
       const { state: outcome, detail } = await stopProcess({ pid, identity });
       const report = `pid ${pid} (${url}): ${outcome}${detail ? `, ${detail}` : ''}`;
-      const stillAnswers = await fetch(`${url}/api/health`).then(
-        () => true,
-        () => false,
-      );
-      if (stillAnswers) {
+      if (await answers(url)) {
         fail(`${url} still answers: ${report}. Run ${run} is kept; stop its server yourself.`);
       }
       console.log(report);
@@ -850,11 +847,7 @@ async function cleanupDocker(state) {
     fail(`the image ${docker.image} is left`);
   }
   for (const url of [state.url, state.poker.url]) {
-    const stillAnswers = await fetch(`${url}/api/health`).then(
-      () => true,
-      () => false,
-    );
-    if (stillAnswers) fail(`${url} still answers after docker compose down`);
+    if (await answers(url)) fail(`${url} still answers after docker compose down`);
   }
   console.log(`removed ${docker.containers.join(', ')} and the image ${docker.image}`);
 }

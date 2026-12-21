@@ -61,6 +61,24 @@ export function statusLabel(status: SprintTaskStatus | null): string {
   return status === null ? '-' : STATUS_LABELS[status];
 }
 
+/**
+ * The assignee of a report row as shown: the login, `Unassigned` when there is none, `-` when the
+ * issue could not be read (nobody knows who has it).
+ */
+export function assigneeLabel(row: Pick<ReportRow, 'assignee' | 'webUrl'>): string {
+  return row.webUrl === null ? '-' : (row.assignee ?? 'Unassigned');
+}
+
+/**
+ * Sort key of the assignee: the unreadable issues first, then the unassigned tasks, then the
+ * logins, so that `Unassigned` stays at one end. The export of `@kanbai/core` sorts the same way.
+ */
+export function assigneeSortKey(row: Pick<ReportRow, 'assignee' | 'webUrl'>): string {
+  if (row.webUrl === null) return '0';
+  // The space keeps the rank apart from a login that starts with a digit (numeric compare).
+  return row.assignee === null ? '1' : `2 ${row.assignee}`;
+}
+
 export function statusTone(status: SprintTaskStatus | null): PillTone {
   return status === null || status === 'not-planned' ? 'neutral' : STATUS_TONES[status];
 }

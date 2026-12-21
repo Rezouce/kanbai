@@ -5,6 +5,7 @@ import ReportFilterBar from '../components/sprints/ReportFilterBar.vue';
 import {
   COMMENT_KINDS,
   SPRINT_STATES,
+  assigneeLabel,
   hasReportFilters,
   repoNamer,
   rowKey,
@@ -158,7 +159,9 @@ onMounted(async () => {
             <AppPill v-if="!row.planned" tone="violet" data-testid="not-planned"
               >Not planned</AppPill
             >
-            <span class="text-xs text-text-secondary">{{ row.assignee ?? 'Unassigned' }}</span>
+            <span class="text-xs text-text-secondary" data-testid="task-assignee">{{
+              assigneeLabel(row)
+            }}</span>
           </div>
           <dl class="m-0 flex flex-wrap gap-x-5 gap-y-1 text-xs">
             <div class="flex items-center gap-1.5">

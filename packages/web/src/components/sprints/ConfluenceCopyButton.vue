@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref, useId, watch } from 'vue';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import AppButton from '../ui/AppButton.vue';
@@ -15,8 +15,7 @@ const props = withDefaults(
   defineProps<{
     number: number;
     sort: { column: ExportColumn; descending: boolean } | null;
-    disabled?: boolean;
-    /** Why the button cannot copy: disables it and shows the reason in place of the message. */
+    /** Why the button cannot copy: disables it, and describes it to screen readers. */
     disabledReason?: string | undefined;
     /** The button's accessible name, when several buttons share a screen. */
     label?: string | undefined;
@@ -25,7 +24,7 @@ const props = withDefaults(
     /** The message under the button, wrapped, so that a table cell keeps its width. */
     stacked?: boolean;
   }>(),
-  { disabled: false, disabledReason: undefined, label: undefined, current: true, stacked: false },
+  { disabledReason: undefined, label: undefined, current: true, stacked: false },
 );
 
 /** `copied`: the clipboard now holds this report. */
@@ -34,6 +33,7 @@ const emit = defineEmits<{ copied: [] }>();
 const { send, loading } = useApi();
 const status = ref<'idle' | 'copied' | 'failed'>('idle');
 const failure = ref('');
+const reasonId = useId();
 
 watch(
   () => [props.number, props.sort],
@@ -121,29 +121,28 @@ async function copy(): Promise<void> {
     <span
       class="text-xs"
       :class="[
-        disabledReason !== undefined
-          ? 'text-text-muted'
-          : status === 'failed'
-            ? 'text-danger-text'
-            : 'text-success-text',
+        status === 'failed' ? 'text-danger-text' : 'text-success-text',
         stacked ? 'max-w-48 text-right' : '',
       ]"
       role="status"
       data-testid="confluence-status"
     >
-      <template v-if="disabledReason !== undefined">{{ disabledReason }}</template>
-      <template v-else-if="status === 'copied'">Copied: paste it in a Confluence page.</template>
+      <template v-if="status === 'copied'">Copied: paste it in a Confluence page.</template>
       <template v-else-if="status === 'failed'">{{ failure }}</template>
     </span>
     <AppButton
       size="sm"
       class="whitespace-nowrap"
       icon="copy"
-      :disabled="disabled || disabledReason !== undefined || loading"
+      :disabled="disabledReason !== undefined || loading"
       :aria-label="label"
+      :aria-describedby="disabledReason === undefined ? undefined : reasonId"
       data-testid="confluence-copy"
       @click="copy"
       >Copy for Confluence</AppButton
     >
+    <span v-if="disabledReason !== undefined" :id="reasonId" class="sr-only">{{
+      disabledReason
+    }}</span>
   </span>
 </template>

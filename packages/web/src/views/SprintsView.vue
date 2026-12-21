@@ -37,12 +37,12 @@ const sprintWarnings = computed(() => body.value?.warnings ?? []);
 /** The sprint whose meeting report was copied last: the clipboard holds it. */
 const lastCopied = ref<number | null>(null);
 /**
- * Why no row may copy: a repository that cannot be read is missing from the reports (its
- * milestones or its issues), so a copy would miss its tasks without a word.
+ * Why no row may copy: a repository that cannot be read (its milestones or its issues; the server
+ * warns about both) is missing from the reports, so a copy would miss its tasks without a word.
  */
-const copyBlocked = computed(() =>
-  repoWarnings.value.length > 0 || sprints.value.some((sprint) => sprint.totals === null)
-    ? 'A repository cannot be read (see the warnings above): the copy would miss its tasks.'
+const copyDisabledReason = computed(() =>
+  repoWarnings.value.length > 0
+    ? 'Copy for Confluence is off while a repository cannot be read: a copy would miss its tasks.'
     : undefined,
 );
 
@@ -104,8 +104,15 @@ onMounted(() => void load());
         >Open the Backlog</RouterLink
       >
     </EmptyState>
+    <p
+      v-if="body !== null && sprints.length > 0 && copyDisabledReason !== undefined"
+      class="m-0 text-xs text-text-secondary"
+      data-testid="copy-disabled"
+    >
+      {{ copyDisabledReason }}
+    </p>
     <div
-      v-else-if="body !== null"
+      v-if="body !== null && sprints.length > 0"
       class="overflow-x-auto rounded-card border border-border bg-surface"
     >
       <table class="w-full border-collapse text-[13px]" data-testid="sprints-table">
@@ -190,7 +197,7 @@ onMounted(() => void load());
                   :number="sprint.number"
                   :sort="null"
                   :label="`Copy for Confluence, ${sprint.name}`"
-                  :disabled-reason="copyBlocked"
+                  :disabled-reason="copyDisabledReason"
                   :current="lastCopied === null || lastCopied === sprint.number"
                   stacked
                   @copied="lastCopied = sprint.number"

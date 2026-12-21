@@ -250,17 +250,13 @@ describe('SprintsView, Copy for Confluence', () => {
     expect(status(wrapper, 3)).toBe('Copied: paste it in a Confluence page.');
   });
 
-  it('copies no report while a repository cannot be read, and says why on each row', async () => {
+  it('copies no report while a repository cannot be read, and says why once', async () => {
     const blocked =
-      'A repository cannot be read (see the warnings above): the copy would miss its tasks.';
-    // Unreadable issues: the totals of the sprint are missing.
-    const issues = await mountView({
-      'GET /api/sprints': list([sprint(3, 'active', totals(2, null)), sprint(2, 'closed')]),
-      ...confluence(3),
-    });
-    // Unreadable milestones: the repository is missing from every sprint, totals still summed.
-    const milestones = await mountView({
-      'GET /api/sprints': list([sprint(3, 'active', totals(2, null))], {
+      'Copy for Confluence is off while a repository cannot be read: a copy would miss its tasks.';
+    // The server warns both when the issues of a sprint cannot be read (its totals are missing)
+    // and when the milestones of a repository cannot be read (it is missing from every sprint).
+    const { wrapper, api } = await mountView({
+      'GET /api/sprints': list([sprint(3, 'active', totals(2, null)), sprint(2, 'closed')], {
         repoWarnings: [
           { repo: WEB, code: 'unreachable', message: 'gitlab.example.com cannot be reached.' },
         ],
@@ -268,17 +264,18 @@ describe('SprintsView, Copy for Confluence', () => {
       ...confluence(3),
     });
 
-    for (const [{ wrapper, api }, rows] of [
-      [issues, [3, 2]],
-      [milestones, [3]],
-    ] as const) {
-      for (const number of rows) {
-        expect(button(wrapper, number).attributes('disabled')).toBeDefined();
-        expect(status(wrapper, number)).toBe(blocked);
-        await copyRow(wrapper, number);
-      }
-      expect(api.requests).toEqual(['GET /api/sprints']);
+    expect(wrapper.findAll('[data-testid="copy-disabled"]').map((p) => p.text())).toEqual([
+      blocked,
+    ]);
+    for (const number of [3, 2]) {
+      const copy = button(wrapper, number);
+      expect(copy.attributes('disabled')).toBeDefined();
+      const reason = wrapper.get(`[id="${copy.attributes('aria-describedby') ?? ''}"]`);
+      expect(reason.text()).toBe(blocked);
+      expect(status(wrapper, number)).toBe('');
+      await copyRow(wrapper, number);
     }
+    expect(api.requests).toEqual(['GET /api/sprints']);
   });
 
   it('says Copied on the row whose copy ended last, when an earlier copy answers late', async () => {

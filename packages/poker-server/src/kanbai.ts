@@ -231,13 +231,13 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
       const inSprint = new Set(members.map((task) => task.ref));
       const next = (sprints.sprints[0]?.number ?? 0) + 1;
       return {
-        active: active.sprint && { number: active.sprint.number, name: active.sprint.name },
+        active: active.sprint,
         next: { number: next, name: sprintTitle(next, team.team) },
         members,
         candidates: backlog.items
           .filter((task) => task.estimate !== null && !inSprint.has(task.ref))
           .map((task) => toSprintRow(task, null)),
-        capacity: capacity.sprints.map(({ sprint, plannedDoneSp }) => ({ sprint, plannedDoneSp })),
+        capacity: capacity.sprints,
       };
     },
     async activeSprintNumber() {

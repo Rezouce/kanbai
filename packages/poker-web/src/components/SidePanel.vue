@@ -46,9 +46,9 @@ const search = ref('');
 const unestimatedOnly = ref(true);
 const selected = ref(new Set<string>());
 
+const decided = computed(() => snapshot.value?.decisionCount ?? 0);
 const tabs = computed<TabItem[]>(() => {
   const queued = queue.value.length;
-  const done = snapshot.value?.decisionCount ?? 0;
   const hostTabs: TabItem[] = room.isHost.value
     ? [
         { key: 'backlog', label: 'Backlog' },
@@ -58,7 +58,7 @@ const tabs = computed<TabItem[]>(() => {
   return [
     { key: 'issue', label: 'Issue' },
     ...hostTabs,
-    { key: 'done', label: `Done · ${String(done)}` },
+    { key: 'done', label: `Done · ${String(decided.value)}` },
     { key: 'scores', label: 'Scores' },
   ];
 });
@@ -85,7 +85,6 @@ const scores = computed(() =>
     (a, b) => b.hits - a.hits || a.name.localeCompare(b.name),
   ),
 );
-const decided = computed(() => snapshot.value?.decisionCount ?? 0);
 
 onMounted(async () => {
   if (!room.isHost.value) return;

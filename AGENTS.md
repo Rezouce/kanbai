@@ -77,6 +77,16 @@ The first time: `pnpm --filter @kanbai/e2e exec playwright install chromium`.
   forge is the authority: read state from it, warn about surprises, never refuse to show something
   changed outside KanbAI.
 
+### Rules and their checks
+
+`pnpm lint` and `pnpm test` fail when one of these rules is broken. Fix the code, not the check.
+
+| Rule                                                                        | Enforced by                                                    |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| One import statement per module (type-only imports may stay separate)       | `no-duplicate-imports`, `eslint.config.js`                     |
+| `web` imports only `@kanbai/server` types, never Node or the other packages | `@typescript-eslint/no-restricted-imports`, `eslint.config.js` |
+| The public exports of `@kanbai/forges` change only on purpose               | `packages/forges/src/index.test.ts`                            |
+
 ## Tests
 
 - Vitest everywhere, colocated as `*.test.ts`. Vue components with `@vue/test-utils`. Journeys

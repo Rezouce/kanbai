@@ -15,13 +15,12 @@ const props = withDefaults(
   defineProps<{
     number: number;
     sort: { column: ExportColumn; descending: boolean } | null;
-    /** Why the button cannot copy: disables it, and describes it to screen readers. */
-    disabledReason?: string | undefined;
     /**
-     * The id of an element of the screen that already says `disabledReason`: the button points to
-     * it instead of carrying its own copy, so a list of buttons does not repeat it.
+     * Why the button cannot copy: disables it, and describes it to screen readers. Either the
+     * reason itself, which the button carries, or the id of an element of the screen that already
+     * says it, so that a list of buttons does not repeat it.
      */
-    disabledReasonId?: string | undefined;
+    disabledReason?: string | { describedBy: string } | undefined;
     /** The button's accessible name, when several buttons share a screen. */
     label?: string | undefined;
     /** False once another button has copied since: the clipboard no longer holds this copy. */
@@ -31,7 +30,6 @@ const props = withDefaults(
   }>(),
   {
     disabledReason: undefined,
-    disabledReasonId: undefined,
     label: undefined,
     current: true,
     stacked: false,
@@ -147,16 +145,19 @@ async function copy(): Promise<void> {
       icon="copy"
       :disabled="disabledReason !== undefined || loading"
       :aria-label="label"
-      :aria-describedby="disabledReason === undefined ? undefined : (disabledReasonId ?? reasonId)"
+      :aria-describedby="
+        disabledReason === undefined
+          ? undefined
+          : typeof disabledReason === 'string'
+            ? reasonId
+            : disabledReason.describedBy
+      "
       data-testid="confluence-copy"
       @click="copy"
       >Copy for Confluence</AppButton
     >
-    <span
-      v-if="disabledReason !== undefined && disabledReasonId === undefined"
-      :id="reasonId"
-      class="sr-only"
-      >{{ disabledReason }}</span
-    >
+    <span v-if="typeof disabledReason === 'string'" :id="reasonId" class="sr-only">{{
+      disabledReason
+    }}</span>
   </span>
 </template>

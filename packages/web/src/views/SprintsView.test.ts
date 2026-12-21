@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
@@ -168,5 +168,108 @@ describe('SprintsView', () => {
     });
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The sprints cannot be read.');
+  });
+});
+
+describe('SprintsView, Copy for Confluence', () => {
+  const HTML =
+    '<table><tbody><tr><th>Project</th><th>Issue</th></tr><tr><td>acme/api</td><td><a href="https://github.com/acme/api/issues/12">#12</a></td><td><p><strong>Blocked:</strong> Waiting for<br />the API</p></td></tr></tbody></table>\n';
+
+  /** A clipboard that keeps what is written, each type as text; `refuse` rejects every write. */
+  function stubClipboard(refuse?: Error): { written: Record<string, string>[] } {
+    const written: Record<string, string>[] = [];
+    class FakeClipboardItem {
+      constructor(readonly items: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal('ClipboardItem', FakeClipboardItem);
+    const write = vi.fn(async (items: FakeClipboardItem[]) => {
+      if (refuse !== undefined) throw refuse;
+      for (const item of items) {
+        const entries = await Promise.all(
+          Object.entries(item.items).map(async ([type, blob]) => [type, await (await blob).text()]),
+        );
+        written.push(Object.fromEntries(entries) as Record<string, string>);
+      }
+    });
+    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
+    return { written };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const sprints = list([sprint(3, 'active', totals(2, null)), sprint(2, 'closed', totals(3, 3))]);
+  const status = (wrapper: Wrapper, number: number) => cell(wrapper, number, 'confluence-status');
+  const copyRow = async (wrapper: Wrapper, number: number) => {
+    await wrapper
+      .get(`[data-testid="sprint-row-${String(number)}"] [data-testid="confluence-copy"]`)
+      .trigger('click');
+    await flushPromises();
+  };
+
+  it('copies the meeting report of the row, in the report order', async () => {
+    const { written } = stubClipboard();
+    const queries: string[] = [];
+    const { wrapper, api } = await mountView({
+      'GET /api/sprints': sprints,
+      'GET /api/sprints/2/report/confluence': (request) => {
+        queries.push(new URL(request.url).search);
+        return Response.json({ sprint: 2, team: null, html: HTML });
+      },
+    });
+
+    const actions = wrapper.get('[data-testid="sprint-row-2"] td:last-child');
+    expect(actions.text()).toContain('Copy for Confluence');
+    expect(actions.text()).toContain('Meeting report');
+
+    await copyRow(wrapper, 2);
+
+    expect(api.requests).toEqual(['GET /api/sprints', 'GET /api/sprints/2/report/confluence']);
+    // No sort on the listing: the report's default order.
+    expect(queries).toEqual(['']);
+    expect(written).toEqual([
+      {
+        'text/html': HTML,
+        'text/plain': 'Project\tIssue\nacme/api\t#12\tBlocked: Waiting for the API',
+      },
+    ]);
+    expect(status(wrapper, 2)).toBe('Copied: paste it in a Confluence page.');
+    expect(status(wrapper, 3)).toBe('');
+  });
+
+  it('says on the row why the report could not be read', async () => {
+    const { written } = stubClipboard();
+    const { wrapper } = await mountView({
+      'GET /api/sprints': sprints,
+      'GET /api/sprints/3/report/confluence': () =>
+        Response.json(
+          { error: { code: 'unreachable', message: 'GitHub cannot be reached.', details: {} } },
+          { status: 502 },
+        ),
+    });
+
+    await copyRow(wrapper, 3);
+
+    expect(written).toEqual([]);
+    expect(status(wrapper, 3)).toBe('GitHub cannot be reached.');
+    expect(status(wrapper, 2)).toBe('');
+  });
+
+  it('says on the row when the browser refuses the clipboard', async () => {
+    // What browsers throw when the page may not write the clipboard.
+    stubClipboard(
+      Object.assign(new Error('Write permission denied.'), { name: 'NotAllowedError' }),
+    );
+    const { wrapper } = await mountView({
+      'GET /api/sprints': sprints,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json({ sprint: 2, team: null, html: HTML }),
+    });
+
+    await copyRow(wrapper, 2);
+
+    expect(status(wrapper, 2)).toBe('The browser refused the clipboard.');
+    expect(status(wrapper, 3)).toBe('');
   });
 });

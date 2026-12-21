@@ -2,6 +2,7 @@
 import { computed, onMounted, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { repoHostPath } from '../components/repositories/repositories.js';
+import ConfluenceCopyButton from '../components/sprints/ConfluenceCopyButton.vue';
 import {
   SPRINT_STATES,
   sprintDates,
@@ -20,7 +21,8 @@ import { useRepoNames } from '../composables/useRepoNames.js';
 /**
  * `/reports`: every sprint, highest number first, with its state, dates, repositories and story
  * points, and the sprint warnings. The server sums the story points of each sprint
- * (`GET /api/sprints?totals=true`).
+ * (`GET /api/sprints?totals=true`). Each row copies its meeting report for Confluence, in the
+ * report's default order.
  */
 const listApi = useApi();
 const { repoLabel } = useRepoNames();
@@ -172,15 +174,18 @@ onMounted(() => void load());
                 >
               </td>
             </template>
-            <td class="px-3 py-2 text-right whitespace-nowrap">
-              <RouterLink
-                :to="`/reports/${sprint.number}/report`"
-                class="inline-flex items-center gap-1 text-xs font-semibold text-accent-text"
-                data-testid="sprint-report-link"
-              >
-                <AppIcon name="meeting" :size="14" />
-                Meeting report
-              </RouterLink>
+            <td class="px-3 py-2 text-right">
+              <span class="inline-flex flex-wrap items-center justify-end gap-3">
+                <ConfluenceCopyButton :number="sprint.number" :sort="null" />
+                <RouterLink
+                  :to="`/reports/${sprint.number}/report`"
+                  class="inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap text-accent-text"
+                  data-testid="sprint-report-link"
+                >
+                  <AppIcon name="meeting" :size="14" />
+                  Meeting report
+                </RouterLink>
+              </span>
             </td>
           </tr>
         </tbody>

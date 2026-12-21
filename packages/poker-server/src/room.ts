@@ -59,7 +59,6 @@ export interface RoomOptions {
 
 interface Player {
   readonly id: string;
-  readonly token: string;
   name: string;
   avatar: string;
   spectator: boolean;
@@ -223,7 +222,6 @@ export class Room {
     const id = `p${String(index)}`;
     this.players.set(token, {
       id,
-      token,
       name: cleanedName,
       avatar: avatar ?? AVATARS[(index - 1) % AVATARS.length] ?? AVATARS[0],
       spectator: false,

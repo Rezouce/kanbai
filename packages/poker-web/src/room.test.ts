@@ -1,5 +1,6 @@
 import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { jsonResponse } from './fakeHost.js';
 import { createRoom } from './room.js';
 import { testPlayer, testSnapshot } from './testRoom.js';
 import { toasts } from './toasts.js';
@@ -56,22 +57,15 @@ interface Call {
   readonly headers: Headers;
 }
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
 function refusal(status: number, code: string, message: string): Response {
-  return json({ error: { code, message } }, status);
+  return jsonResponse({ error: { code, message } }, status);
 }
 
 function fakeServer(routes: Record<string, (body: unknown) => Response> = {}): Call[] {
   const calls: Call[] = [];
   const answers: Record<string, (body: unknown) => Response> = {
-    'GET /api/host/session': () => json({ host: false }),
-    'POST /api/join': () => json({ playerId: 'p-bob' }),
+    'GET /api/host/session': () => jsonResponse({ host: false }),
+    'POST /api/join': () => jsonResponse({ playerId: 'p-bob' }),
     ...routes,
   };
   vi.stubGlobal(
@@ -153,7 +147,7 @@ afterEach(() => {
 describe('createRoom, opened from KanbAI', () => {
   it('exchanges the launch ticket once, clears the fragment and stores no credential', async () => {
     history.replaceState(null, '', '/#launch=ticket-1');
-    const calls = fakeServer({ 'GET /api/host/session': () => json({ host: true }) });
+    const calls = fakeServer({ 'GET /api/host/session': () => jsonResponse({ host: true }) });
 
     const room = createRoom();
     expect(location.hash).toBe('');
@@ -354,8 +348,8 @@ describe('createRoom facilitation', () => {
   it('reads the private queue only when its version changes and drops it on role loss', async () => {
     const queued = { ref: 'acme/api#2' };
     const calls = fakeServer({
-      'GET /api/host/session': () => json({ host: true }),
-      'GET /api/host/queue': () => json({ queue: [queued] }),
+      'GET /api/host/session': () => jsonResponse({ host: true }),
+      'GET /api/host/queue': () => jsonResponse({ queue: [queued] }),
       'GET /api/host/info': () => refusal(403, 'not-host', 'Launch again.'),
     });
     const room = await openRoom();
@@ -382,7 +376,7 @@ describe('createRoom facilitation', () => {
   });
 
   it('asks before a facilitator leaves, and points back to KanbAI', async () => {
-    const calls = fakeServer({ 'GET /api/host/session': () => json({ host: true }) });
+    const calls = fakeServer({ 'GET /api/host/session': () => jsonResponse({ host: true }) });
     const room = await openRoom();
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);
@@ -405,8 +399,8 @@ describe('createRoom facilitation', () => {
 
   it('tells the facilitator who ended the session that they did', async () => {
     fakeServer({
-      'GET /api/host/session': () => json({ host: true }),
-      'GET /api/host/info': () => json({ teamUrl: 'http://room.test/#invite=team' }),
+      'GET /api/host/session': () => jsonResponse({ host: true }),
+      'GET /api/host/info': () => jsonResponse({ teamUrl: 'http://room.test/#invite=team' }),
     });
     const room = await openRoom();
     await room.join('Ada', 'fox');
@@ -421,7 +415,7 @@ describe('createRoom facilitation', () => {
 
   it('turns a not-host refusal into a player, with the reason shown until dismissed', async () => {
     fakeServer({
-      'GET /api/host/session': () => json({ host: true }),
+      'GET /api/host/session': () => jsonResponse({ host: true }),
       'GET /api/host/info': () =>
         refusal(403, 'not-host', 'Open Scrum poker from KanbAI to facilitate.'),
     });

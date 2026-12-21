@@ -84,11 +84,13 @@ onMounted(() => {
   }
 });
 onBeforeUnmount(() => observer?.disconnect());
+const timerTotal = ref<number>(TIMER_SECONDS[0]);
 watch(
   () => snapshot.value?.timerEndsAt,
   (end, _, cleanup) => {
     if (!end) return;
     now.value = Date.now();
+    timerTotal.value = Math.round((Date.parse(end) - now.value) / 1000);
     const clock = setInterval(() => (now.value = Date.now()), 250);
     cleanup(() => clearInterval(clock));
   },
@@ -100,14 +102,6 @@ const timerLeft = computed(() => {
   if (endsAt == null) return null;
   return Math.max(0, Math.ceil((Date.parse(endsAt) - now.value) / 1000));
 });
-const timerTotal = ref<number>(TIMER_SECONDS[0]);
-watch(
-  () => snapshot.value?.timerEndsAt,
-  (endsAt) => {
-    if (endsAt != null) timerTotal.value = Math.round((Date.parse(endsAt) - Date.now()) / 1000);
-  },
-  { immediate: true },
-);
 watch(timerLeft, (left, previous) => {
   if (left !== null && left !== previous && left > 0 && left <= 5) sounds.tick();
 });

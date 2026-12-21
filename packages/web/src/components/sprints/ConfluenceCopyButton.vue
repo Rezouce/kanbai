@@ -17,6 +17,11 @@ const props = withDefaults(
     sort: { column: ExportColumn; descending: boolean } | null;
     /** Why the button cannot copy: disables it, and describes it to screen readers. */
     disabledReason?: string | undefined;
+    /**
+     * The id of an element of the screen that already says `disabledReason`: the button points to
+     * it instead of carrying its own copy, so a list of buttons does not repeat it.
+     */
+    disabledReasonId?: string | undefined;
     /** The button's accessible name, when several buttons share a screen. */
     label?: string | undefined;
     /** False once another button has copied since: the clipboard no longer holds this copy. */
@@ -24,7 +29,13 @@ const props = withDefaults(
     /** The message under the button, wrapped, so that a table cell keeps its width. */
     stacked?: boolean;
   }>(),
-  { disabledReason: undefined, label: undefined, current: true, stacked: false },
+  {
+    disabledReason: undefined,
+    disabledReasonId: undefined,
+    label: undefined,
+    current: true,
+    stacked: false,
+  },
 );
 
 /** `copied`: the clipboard now holds this report. */
@@ -136,13 +147,16 @@ async function copy(): Promise<void> {
       icon="copy"
       :disabled="disabledReason !== undefined || loading"
       :aria-label="label"
-      :aria-describedby="disabledReason === undefined ? undefined : reasonId"
+      :aria-describedby="disabledReason === undefined ? undefined : (disabledReasonId ?? reasonId)"
       data-testid="confluence-copy"
       @click="copy"
       >Copy for Confluence</AppButton
     >
-    <span v-if="disabledReason !== undefined" :id="reasonId" class="sr-only">{{
-      disabledReason
-    }}</span>
+    <span
+      v-if="disabledReason !== undefined && disabledReasonId === undefined"
+      :id="reasonId"
+      class="sr-only"
+      >{{ disabledReason }}</span
+    >
   </span>
 </template>

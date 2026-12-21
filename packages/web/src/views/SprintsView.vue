@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue';
+import { computed, onMounted, ref, shallowRef, useId } from 'vue';
 import { RouterLink } from 'vue-router';
 import { repoHostPath } from '../components/repositories/repositories.js';
 import ConfluenceCopyButton from '../components/sprints/ConfluenceCopyButton.vue';
@@ -40,6 +40,7 @@ const lastCopied = ref<number | null>(null);
  * Why no row may copy: a repository that cannot be read (its milestones or its issues; the server
  * warns about both) is missing from the reports, so a copy would miss its tasks without a word.
  */
+const copyDisabledId = useId();
 const copyDisabledReason = computed(() =>
   repoWarnings.value.length > 0
     ? 'Copy for Confluence is off while a repository cannot be read: a copy would miss its tasks.'
@@ -104,117 +105,118 @@ onMounted(() => void load());
         >Open the Backlog</RouterLink
       >
     </EmptyState>
-    <p
-      v-if="body !== null && sprints.length > 0 && copyDisabledReason !== undefined"
-      class="m-0 text-xs text-text-secondary"
-      data-testid="copy-disabled"
-    >
-      {{ copyDisabledReason }}
-    </p>
-    <div
-      v-if="body !== null && sprints.length > 0"
-      class="overflow-x-auto rounded-card border border-border bg-surface"
-    >
-      <table class="w-full border-collapse text-[13px]" data-testid="sprints-table">
-        <thead>
-          <tr class="border-b border-border text-left text-xs text-text-muted">
-            <th class="px-3 py-2 font-semibold">Sprint</th>
-            <th class="px-3 py-2 font-semibold">State</th>
-            <th class="px-3 py-2 font-semibold">Dates</th>
-            <th class="px-3 py-2 font-semibold">Repositories</th>
-            <th class="px-3 py-2 text-right font-semibold">Planned SP</th>
-            <th class="px-3 py-2 text-right font-semibold">Done SP</th>
-            <th class="px-3 py-2 font-semibold"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="sprint in sprints"
-            :key="sprint.number"
-            class="border-b border-border last:border-b-0"
-            :data-testid="`sprint-row-${sprint.number}`"
-          >
-            <td class="px-3 py-2 font-semibold">
-              <RouterLink
-                :to="`/reports/${sprint.number}`"
-                class="text-text hover:text-accent-text"
-                data-testid="sprint-link"
-                >{{ sprint.name }}</RouterLink
-              >
-            </td>
-            <td class="px-3 py-2">
-              <span class="inline-flex flex-wrap gap-1">
-                <AppPill :tone="SPRINT_STATES[sprint.state].tone" data-testid="sprint-state">{{
-                  SPRINT_STATES[sprint.state].label
-                }}</AppPill>
-                <AppPill
-                  v-if="active?.number === sprint.number && sprint.state !== 'active'"
-                  tone="accent"
-                  data-testid="sprint-active"
-                  >Active</AppPill
-                >
-              </span>
-            </td>
-            <td class="px-3 py-2 whitespace-nowrap" data-testid="sprint-dates">
-              {{ sprintDates(sprint) }}
-            </td>
-            <td class="px-3 py-2" data-testid="sprint-repos">
-              <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-                <li v-for="entry in sprint.repos" :key="repoHostPath(entry.repo)">
-                  {{ repoLabel(entry.repo) }}
-                  <span v-if="sprint.state === 'mixed'" class="text-xs text-text-muted"
-                    >({{ entry.state }})</span
-                  >
-                </li>
-              </ul>
-            </td>
-            <td
-              v-if="sprint.totals === null"
-              colspan="2"
-              class="px-3 py-2 text-right text-xs text-text-muted"
-              title="A repository of the sprint cannot be read: see the warnings above."
-              data-testid="sprint-totals-missing"
+    <template v-else-if="body !== null">
+      <p
+        v-if="copyDisabledReason !== undefined"
+        :id="copyDisabledId"
+        class="m-0 text-xs text-text-secondary"
+        data-testid="copy-disabled"
+      >
+        {{ copyDisabledReason }}
+      </p>
+      <div class="overflow-x-auto rounded-card border border-border bg-surface">
+        <table class="w-full border-collapse text-[13px]" data-testid="sprints-table">
+          <thead>
+            <tr class="border-b border-border text-left text-xs text-text-muted">
+              <th class="px-3 py-2 font-semibold">Sprint</th>
+              <th class="px-3 py-2 font-semibold">State</th>
+              <th class="px-3 py-2 font-semibold">Dates</th>
+              <th class="px-3 py-2 font-semibold">Repositories</th>
+              <th class="px-3 py-2 text-right font-semibold">Planned SP</th>
+              <th class="px-3 py-2 text-right font-semibold">Done SP</th>
+              <th class="px-3 py-2 font-semibold"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="sprint in sprints"
+              :key="sprint.number"
+              class="border-b border-border last:border-b-0"
+              :data-testid="`sprint-row-${sprint.number}`"
             >
-              -
-            </td>
-            <template v-else>
-              <td class="px-3 py-2 text-right tabular-nums" data-testid="sprint-planned-sp">
-                {{ formatSp(sprint.totals.plannedSp) }}
-              </td>
-              <td class="px-3 py-2 text-right tabular-nums" data-testid="sprint-done-sp">
-                {{ formatSp(sprint.totals.doneSp) }}
-                <span
-                  v-if="sprint.totals.notPlannedDoneSp > 0"
-                  class="block text-xs text-text-muted"
-                  data-testid="sprint-not-planned-sp"
-                  >incl. {{ formatSp(sprint.totals.notPlannedDoneSp) }} Not planned</span
-                >
-              </td>
-            </template>
-            <td class="px-3 py-2 text-right">
-              <span class="inline-flex items-start justify-end gap-3">
-                <ConfluenceCopyButton
-                  :number="sprint.number"
-                  :sort="null"
-                  :label="`Copy for Confluence, ${sprint.name}`"
-                  :disabled-reason="copyDisabledReason"
-                  :current="lastCopied === null || lastCopied === sprint.number"
-                  stacked
-                  @copied="lastCopied = sprint.number"
-                />
+              <td class="px-3 py-2 font-semibold">
                 <RouterLink
-                  :to="`/reports/${sprint.number}/report`"
-                  class="inline-flex min-h-6.5 items-center gap-1 text-xs font-semibold whitespace-nowrap text-accent-text"
-                  data-testid="sprint-report-link"
+                  :to="`/reports/${sprint.number}`"
+                  class="text-text hover:text-accent-text"
+                  data-testid="sprint-link"
+                  >{{ sprint.name }}</RouterLink
                 >
-                  <AppIcon name="meeting" :size="14" />
-                  Meeting report
-                </RouterLink>
-              </span>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+              </td>
+              <td class="px-3 py-2">
+                <span class="inline-flex flex-wrap gap-1">
+                  <AppPill :tone="SPRINT_STATES[sprint.state].tone" data-testid="sprint-state">{{
+                    SPRINT_STATES[sprint.state].label
+                  }}</AppPill>
+                  <AppPill
+                    v-if="active?.number === sprint.number && sprint.state !== 'active'"
+                    tone="accent"
+                    data-testid="sprint-active"
+                    >Active</AppPill
+                  >
+                </span>
+              </td>
+              <td class="px-3 py-2 whitespace-nowrap" data-testid="sprint-dates">
+                {{ sprintDates(sprint) }}
+              </td>
+              <td class="px-3 py-2" data-testid="sprint-repos">
+                <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
+                  <li v-for="entry in sprint.repos" :key="repoHostPath(entry.repo)">
+                    {{ repoLabel(entry.repo) }}
+                    <span v-if="sprint.state === 'mixed'" class="text-xs text-text-muted"
+                      >({{ entry.state }})</span
+                    >
+                  </li>
+                </ul>
+              </td>
+              <td
+                v-if="sprint.totals === null"
+                colspan="2"
+                class="px-3 py-2 text-right text-xs text-text-muted"
+                title="A repository of the sprint cannot be read: see the warnings above."
+                data-testid="sprint-totals-missing"
+              >
+                -
+              </td>
+              <template v-else>
+                <td class="px-3 py-2 text-right tabular-nums" data-testid="sprint-planned-sp">
+                  {{ formatSp(sprint.totals.plannedSp) }}
+                </td>
+                <td class="px-3 py-2 text-right tabular-nums" data-testid="sprint-done-sp">
+                  {{ formatSp(sprint.totals.doneSp) }}
+                  <span
+                    v-if="sprint.totals.notPlannedDoneSp > 0"
+                    class="block text-xs text-text-muted"
+                    data-testid="sprint-not-planned-sp"
+                    >incl. {{ formatSp(sprint.totals.notPlannedDoneSp) }} Not planned</span
+                  >
+                </td>
+              </template>
+              <td class="px-3 py-2 text-right">
+                <span class="inline-flex items-start justify-end gap-3">
+                  <ConfluenceCopyButton
+                    :number="sprint.number"
+                    :sort="null"
+                    :label="`Copy for Confluence, ${sprint.name}`"
+                    :disabled-reason="copyDisabledReason"
+                    :disabled-reason-id="copyDisabledId"
+                    :current="lastCopied === null || lastCopied === sprint.number"
+                    stacked
+                    @copied="lastCopied = sprint.number"
+                  />
+                  <RouterLink
+                    :to="`/reports/${sprint.number}/report`"
+                    class="inline-flex min-h-6.5 items-center gap-1 text-xs font-semibold whitespace-nowrap text-accent-text"
+                    data-testid="sprint-report-link"
+                  >
+                    <AppIcon name="meeting" :size="14" />
+                    Meeting report
+                  </RouterLink>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </template>
   </div>
 </template>

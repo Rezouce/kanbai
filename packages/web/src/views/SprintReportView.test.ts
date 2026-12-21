@@ -449,6 +449,10 @@ describe('SprintReportView, Copy for Confluence', () => {
     const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [])),
     });
-    expect(wrapper.get('[data-testid="confluence-copy"]').attributes('disabled')).toBeDefined();
+    const copy = wrapper.get('[data-testid="confluence-copy"]');
+    expect(copy.attributes('disabled')).toBeDefined();
+    expect(wrapper.get(`[id="${copy.attributes('aria-describedby') ?? ''}"]`).text()).toBe(
+      'The report has no task to copy.',
+    );
   });
 });

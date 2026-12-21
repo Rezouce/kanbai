@@ -35,7 +35,7 @@ interface Seat extends SeatResponse {
 
 const LOST_SEAT = new Set(['unknown-player', 'seat-expired']);
 
-export const POKER_POLL_MS = 2_000;
+const POKER_POLL_MS = 2_000;
 const DEFAULT_WAIT_SECONDS = 900;
 const DETAILS_ATTEMPTS = 10;
 const DETAILS_RETRY_MS = 300;

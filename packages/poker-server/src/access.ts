@@ -9,7 +9,7 @@ const seatCookie = 'poker-seat';
 const hostCookie = 'poker-facilitator';
 const secret = () => randomBytes(24).toString('base64url');
 
-export type TicketPurpose = 'facilitator' | 'invite';
+type TicketPurpose = 'facilitator' | 'invite';
 
 export function httpOrigin(name: string, value: string): URL {
   const url = URL.parse(value);

@@ -65,7 +65,7 @@ export function artLabel(kind: ArtKind, name: string): string {
   return (LABELS[kind] as Record<string, string>)[name] ?? '';
 }
 
-export function isAvatar(value: unknown): value is Avatar {
+function isAvatar(value: unknown): value is Avatar {
   return AVATARS.some((avatar) => avatar === value);
 }
 

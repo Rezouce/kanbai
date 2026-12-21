@@ -59,7 +59,7 @@ export function resolvePokerToken(
   return option?.trim() || env.KANBAI_POKER_TOKEN?.trim() || null;
 }
 
-export const DEFAULT_KANBAI_URL = `http://127.0.0.1:${String(DEFAULT_PORT)}`;
+const DEFAULT_KANBAI_URL = `http://127.0.0.1:${String(DEFAULT_PORT)}`;
 
 const inviteTicketSchema = z.object({ pokerUrl: z.string().url(), ticket: z.string().min(1) });
 const inviteSchema = z.object({ invite: z.string().min(1) });

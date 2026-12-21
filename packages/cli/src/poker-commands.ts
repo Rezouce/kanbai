@@ -247,7 +247,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     const held = await findSeat(client, token);
     if (held !== null) {
       const you = seatView(await client.state(held.token), held);
-      if (you?.seated === true) {
+      if (you.seated) {
         const output: PokerJoinOutput = {
           url,
           you,
@@ -265,7 +265,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
       ...(options.avatar === undefined ? {} : { avatar: options.avatar }),
     });
     const seat: Seat = { ...(await client.seat(joinedToken)), token: joinedToken };
-    const you = seatView(await client.state(seat.token), seat) ?? notSeated(seat);
+    const you = seatView(await client.state(seat.token), seat);
     const output: PokerJoinOutput = {
       url,
       you,
@@ -295,7 +295,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
       await asSeat(client, () => client.seat(seat.token));
       const room = await client.state(seat.token);
       const you = seatView(room, seat);
-      if (you?.seated !== true) return seatLost(client, 'unknown-player');
+      if (!you.seated) return seatLost(client, 'unknown-player');
       if (!room.open) {
         refuse({
           ok: false,
@@ -379,8 +379,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
   );
 }
 
-function seatView(room: RoomSnapshot, seat: Seat | null): PokerSeatView | null {
-  if (seat === null) return null;
+function seatView(room: RoomSnapshot, seat: Seat): PokerSeatView {
   const player = room.players.find((candidate) => candidate.id === seat.playerId);
   if (player === undefined) return notSeated(seat);
   return {
@@ -414,8 +413,8 @@ function joinText(url: string, seat: Seat, already: boolean): string {
   );
 }
 
-function nextStep(room: RoomSnapshot, you: PokerSeatView | null, urlFlag: string): string {
-  if (you === null || !you.seated) {
+function nextStep(room: RoomSnapshot, you: PokerSeatView, urlFlag: string): string {
+  if (!you.seated) {
     return `Join first: kanbai poker join${urlFlag} --name <name> (--ai for an agent).`;
   }
   if (!room.open) return 'The room is closed.';

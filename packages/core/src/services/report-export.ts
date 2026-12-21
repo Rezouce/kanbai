@@ -12,6 +12,7 @@ export const REPORT_EXPORT_COLUMNS = [
   'issue',
   'title',
   'type',
+  'assignee',
   'statusAtEnd',
   'expectedStatus',
   'comments',
@@ -24,6 +25,7 @@ const HEADERS: Readonly<Record<ReportExportColumn, string>> = {
   issue: 'Issue',
   title: 'Title',
   type: 'Type',
+  assignee: 'Assignee',
   statusAtEnd: 'Status at end',
   expectedStatus: 'Expected status',
   comments: 'Comments',
@@ -51,7 +53,8 @@ export interface ReportExportOptions {
  * The rows of a meeting report as a Confluence table: XHTML that Confluence keeps as a native
  * table when pasted in its editor (Cloud and Data Center), and valid storage format for its REST
  * API. One row per task: project (display name, else path, else `host/path` when two followed
- * repositories share the path), issue number linked to the forge, title, type, status at end,
+ * repositories share the path), issue number linked to the forge, title, type, assignee login
+ * (`Unassigned` when there is none), status at end,
  * expected status (`-` for a Not planned task) and the relevant comments.
  */
 export function formatReportForConfluence(
@@ -67,6 +70,7 @@ export function formatReportForConfluence(
       issueCell(row),
       escapeXml(row.title || '(untitled)'),
       escapeXml(row.type ?? '-'),
+      escapeXml(row.assignee ?? 'Unassigned'),
       escapeXml(statusAtEnd(row)),
       escapeXml(expected(row)),
       commentsCell(row.comments),
@@ -127,6 +131,7 @@ function sortRows(
     issue: (row: MeetingReportRow) => row.ref.number,
     title: (row: MeetingReportRow) => row.title,
     type: (row: MeetingReportRow) => row.type ?? '',
+    assignee: (row: MeetingReportRow) => row.assignee ?? '',
     statusAtEnd,
     expectedStatus: expected,
     comments: (row: MeetingReportRow) => row.comments.length,

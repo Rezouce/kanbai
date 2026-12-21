@@ -43,6 +43,7 @@ describe('formatReportForConfluence', () => {
         title: 'Login page',
         webUrl: 'https://github.com/acme/api/issues/12',
         type: 'feature',
+        assignee: 'alice',
         statusAtEnd: 'done',
         expectedStatus: 'done',
         comments: [{ kind: 'closing', text: 'Shipped', createdAt: null }],
@@ -57,17 +58,27 @@ describe('formatReportForConfluence', () => {
 
     expect(html).toMatch(/^<table><tbody>.*<\/tbody><\/table>\n$/);
     expect(cells(html)).toEqual([
-      ['Project', 'Issue', 'Title', 'Type', 'Status at end', 'Expected status', 'Comments'],
+      [
+        'Project',
+        'Issue',
+        'Title',
+        'Type',
+        'Assignee',
+        'Status at end',
+        'Expected status',
+        'Comments',
+      ],
       [
         'acme/api',
         '<a href="https://github.com/acme/api/issues/12">#12</a>',
         'Login page',
         'feature',
+        'alice',
         'Done',
         'Done',
         '<p><strong>Closing:</strong> Shipped</p>',
       ],
-      ['acme/web', '#3', '(untitled)', '-', '-', '-', '-'],
+      ['acme/web', '#3', '(untitled)', '-', 'Unassigned', '-', '-', '-'],
     ]);
   });
 
@@ -87,7 +98,7 @@ describe('formatReportForConfluence', () => {
     const [, first] = cells(html);
     expect(first?.[1]).toBe('<a href="https://github.com/acme/api/issues/1?a=1&amp;b=2">#1</a>');
     expect(first?.[2]).toBe('Fix &lt;script&gt; &amp; &quot;quotes&quot;');
-    expect(first?.[6]).toBe(
+    expect(first?.[7]).toBe(
       '<p><strong>Blocked:</strong> Waiting for<br />the &lt;API&gt;</p>' +
         '<p><strong>Abandoned:</strong> Duplicate</p>',
     );
@@ -142,6 +153,21 @@ describe('formatReportForConfluence', () => {
         formatReportForConfluence(rows, { sort: { column: 'statusAtEnd', descending: false } }),
       ),
     ).toEqual(['#10', '#100', '#9']);
+  });
+
+  it('sorts on the assignee, unassigned tasks first, and in reverse', () => {
+    const rows = [
+      row({ ref: { repo: api, number: 1 }, assignee: 'carol' }),
+      row({ ref: { repo: api, number: 2 } }),
+      row({ ref: { repo: api, number: 3 }, assignee: 'alice' }),
+    ];
+    const assignees = (descending: boolean) =>
+      cells(formatReportForConfluence(rows, { sort: { column: 'assignee', descending } }))
+        .slice(1)
+        .map((cols) => cols[4]);
+
+    expect(assignees(false)).toEqual(['Unassigned', 'alice', 'carol']);
+    expect(assignees(true)).toEqual(['carol', 'alice', 'Unassigned']);
   });
 
   it('writes the header row alone when no task matches', () => {

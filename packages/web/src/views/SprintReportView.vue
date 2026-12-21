@@ -6,6 +6,7 @@ import SprintTimeSection from '../components/sprints/SprintTimeSection.vue';
 import {
   COMMENT_KINDS,
   SPRINT_STATES,
+  assigneeLabel,
   repoNamer,
   rowKey,
   sprintDates,
@@ -69,7 +70,7 @@ const COLUMNS: readonly {
   { label: 'Issue', sortValue: (row) => row.ref.number, exportColumn: 'issue' },
   { label: 'Title', sortValue: (row) => row.title, exportColumn: 'title' },
   { label: 'Type', sortValue: (row) => row.type ?? '', exportColumn: 'type' },
-  { label: 'Assignee', sortValue: (row) => row.assignee ?? '', exportColumn: 'assignee' },
+  { label: 'Assignee', sortValue: assigneeLabel, exportColumn: 'assignee' },
   {
     label: 'Status at end',
     sortValue: (row) => statusLabel(row.statusAtEnd),
@@ -237,9 +238,10 @@ const sortedRows = computed(() => {
               <template v-else>-</template>
             </td>
             <td class="px-2 py-2 whitespace-nowrap" data-testid="report-assignee">
-              <template v-if="row.webUrl === null">-</template>
-              <template v-else-if="row.assignee !== null">{{ row.assignee }}</template>
-              <span v-else class="text-text-muted">Unassigned</span>
+              <span
+                :class="row.assignee === null && row.webUrl !== null ? 'text-text-muted' : ''"
+                >{{ assigneeLabel(row) }}</span
+              >
             </td>
             <td class="px-2 py-2 whitespace-nowrap" data-testid="report-end">
               <AppPill v-if="row.statusAtEnd !== null" :tone="statusTone(row.statusAtEnd)">{{

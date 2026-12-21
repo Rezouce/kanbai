@@ -173,7 +173,7 @@ export interface MeetingReportRow {
   /** Null when the issue could not be read (it left the milestone and is gone). */
   readonly webUrl: string | null;
   readonly type: string | null;
-  /** Login of the assignee, null when there is none. */
+  /** Login of the assignee, null when there is none or when the issue could not be read. */
   readonly assignee: string | null;
   readonly planned: boolean;
   readonly statusAtStart: SprintTaskStatus;

@@ -61,6 +61,14 @@ export function statusLabel(status: SprintTaskStatus | null): string {
   return status === null ? '-' : STATUS_LABELS[status];
 }
 
+/**
+ * The assignee of a report row as shown and sorted: the login, `Unassigned` when there is none,
+ * `-` when the issue could not be read (nobody knows who has it).
+ */
+export function assigneeLabel(row: Pick<ReportRow, 'assignee' | 'webUrl'>): string {
+  return row.webUrl === null ? '-' : (row.assignee ?? 'Unassigned');
+}
+
 export function statusTone(status: SprintTaskStatus | null): PillTone {
   return status === null || status === 'not-planned' ? 'neutral' : STATUS_TONES[status];
 }

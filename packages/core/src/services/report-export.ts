@@ -136,7 +136,7 @@ function sortRows(
     issue: (row: MeetingReportRow) => row.ref.number,
     title: (row: MeetingReportRow) => row.title,
     type: (row: MeetingReportRow) => row.type ?? '',
-    assignee: (row: MeetingReportRow) => row.assignee ?? '',
+    assignee,
     statusAtEnd,
     expectedStatus: expected,
     comments: (row: MeetingReportRow) => row.comments.length,

@@ -27,6 +27,11 @@ export default defineConfig(
     },
   },
   {
+    rules: {
+      'no-duplicate-imports': ['error', { includeExports: true, allowSeparateTypeImports: true }],
+    },
+  },
+  {
     files: ['packages/web/src/**'],
     languageOptions: { globals: globals.browser },
     rules: {

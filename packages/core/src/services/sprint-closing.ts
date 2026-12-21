@@ -6,9 +6,11 @@
  */
 import {
   formatClosingComment,
+  formatEstimateCarriedOverComment,
   formatMilestoneDescription,
   inSprint,
   parseMilestoneDescription,
+  parseTaskEventComment,
   type MilestoneSummaryRow,
   type SprintClosingRecord,
   type SprintClosingValues,
@@ -21,10 +23,6 @@ import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import { ForgeError } from '../forge/errors.js';
 import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
 import { isStoryPointsLabel, nextSprintLabel, storyPointsLabel } from '../domain/labels.js';
-import {
-  formatEstimateCarriedOverComment,
-  parseTaskEventComment,
-} from '../domain/sprint-records.js';
 import {
   ensureNextSprintLabel,
   ensureStoryPointsLabel,

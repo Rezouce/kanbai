@@ -1,7 +1,7 @@
 import { computed, ref, shallowReadonly, shallowRef, watch, type Ref } from 'vue';
 import { z } from 'zod';
 import { ApiError } from '../../api.js';
-import { canonicalStoryPoints, parseStoryPoints } from '@kanbai/sprint-planning';
+import { canonicalStoryPoints, parseStoryPoints, selectionBlockers } from '@kanbai/sprint-planning';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useKeptState } from '../../composables/useKeptState.js';
@@ -17,7 +17,6 @@ import {
   type StartPreview,
   type StartWarning,
 } from './sprint.js';
-import { selectionBlockers } from '@kanbai/sprint-planning';
 
 const PLANNED_SP_PREVIEW_DELAY = 300;
 

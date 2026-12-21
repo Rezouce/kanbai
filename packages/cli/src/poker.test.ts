@@ -58,12 +58,7 @@ const kanbai: KanbaiClient = {
     baseUrl: KANBAI,
     fetch: () => Promise.reject(new TypeError('The room reads only the task above.')),
   }),
-  listTasks: () => Promise.resolve([TASK]),
   getTaskDetails: () => Promise.resolve(DETAILS),
-  setStoryPoints: (task) => Promise.resolve(task),
-  editContent: () => Promise.resolve(),
-  setType: () => Promise.resolve(),
-  setPriority: () => Promise.resolve(),
 };
 
 let dir: string;

@@ -244,20 +244,20 @@ export function registerPokerCommands(program: Command, context: CommandContext)
       ),
   ).action(async (options: JoinOptions) => {
     const { url, client, token } = await openForJoin(options);
+    const seated = (seat: Seat, you: PokerSeatView, alreadySeated: boolean) => {
+      const output: PokerJoinOutput = {
+        url,
+        you,
+        alreadySeated,
+        token: seat.token,
+        expiresAt: seat.expiresAt,
+      };
+      emit(options, output, joinText(url, seat, alreadySeated));
+    };
     const held = await findSeat(client, token);
     if (held !== null) {
       const you = seatView(await client.state(held.token), held);
-      if (you.seated) {
-        const output: PokerJoinOutput = {
-          url,
-          you,
-          alreadySeated: true,
-          token: held.token,
-          expiresAt: held.expiresAt,
-        };
-        emit(options, output, joinText(url, held, true));
-        return;
-      }
+      if (you.seated) return seated(held, you, true);
     }
     const joinedToken = await client.join({
       name: options.name,
@@ -265,15 +265,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
       ...(options.avatar === undefined ? {} : { avatar: options.avatar }),
     });
     const seat: Seat = { ...(await client.seat(joinedToken)), token: joinedToken };
-    const you = seatView(await client.state(seat.token), seat);
-    const output: PokerJoinOutput = {
-      url,
-      you,
-      alreadySeated: false,
-      token: seat.token,
-      expiresAt: seat.expiresAt,
-    };
-    emit(options, output, joinText(url, seat, false));
+    seated(seat, seatView(await client.state(seat.token), seat), false);
   });
 
   withUrl(

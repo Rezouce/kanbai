@@ -39,8 +39,6 @@ function mountTable(options: {
     snapshot,
     playerId: ref(options.playerId),
     isHost: computed(() => options.isHost),
-    onReaction: () => () => undefined,
-    onEmote: () => () => undefined,
     host,
     react,
   });

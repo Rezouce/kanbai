@@ -71,6 +71,7 @@ const COLUMNS = [
   'Issue',
   'Title',
   'Type',
+  'Assignee',
   'Status at end',
   'Expected status',
   'Comments',
@@ -121,6 +122,7 @@ describe('SprintReportView', () => {
         '#12',
         'Fix the login',
         'bugfix',
+        'alice',
         'Done',
         'In progress',
         'Blocked: Waiting for staging.Closing: Estimate revised.',
@@ -130,6 +132,7 @@ describe('SprintReportView', () => {
         '#7',
         'Drop the old table',
         'migration',
+        'Unassigned',
         'Abandoned',
         // A Not planned task expects nothing.
         '-',
@@ -176,7 +179,7 @@ describe('SprintReportView', () => {
     expect(wrapper.get('[data-testid="report-state"]').text()).toBe('Active');
     expect(wrapper.get('[data-testid="report-dates"]').text()).toBe('2026-11-02 → ongoing');
     expect(cells(wrapper)).toEqual([
-      ['acme/api', '#12', 'Fix the login', 'bugfix', '-', 'Done', '-'],
+      ['acme/api', '#12', 'Fix the login', 'bugfix', 'alice', '-', 'Done', '-'],
     ]);
   });
 
@@ -200,6 +203,40 @@ describe('SprintReportView', () => {
     );
     await wrapper.get('[data-testid="report-sort"][data-column="Title"]').trigger('click');
     expect(titles()).toEqual(['Beta', 'Alpha']);
+  });
+
+  it('shows `-` as the assignee of an issue that could not be read', async () => {
+    const { wrapper } = await mountView('/reports/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(report(2, 'closed', [closedRow({ webUrl: null, assignee: null })])),
+    });
+
+    expect(cells(wrapper).map((row) => row[4])).toEqual(['-']);
+  });
+
+  it('sorts the rows on the assignee: an unreadable issue, then unassigned tasks, then logins', async () => {
+    const { wrapper } = await mountView('/reports/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(
+          report(2, 'closed', [
+            closedRow({ number: 1, assignee: 'carol' }),
+            closedRow({ number: 2, assignee: null }),
+            closedRow({ number: 3, assignee: 'alice' }),
+            closedRow({ number: 4, assignee: null, webUrl: null }),
+            closedRow({ number: 5, assignee: '42bot' }),
+          ]),
+        ),
+    });
+    const assignees = () => cells(wrapper).map((row) => row[4]);
+    const header = () =>
+      wrapper.findAll('[data-testid="report-column"]')[4]?.attributes('aria-sort');
+
+    await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
+    expect(assignees()).toEqual(['-', 'Unassigned', '42bot', 'alice', 'carol']);
+    expect(header()).toBe('ascending');
+    await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
+    expect(assignees()).toEqual(['carol', 'alice', '42bot', 'Unassigned', '-']);
+    expect(header()).toBe('descending');
   });
 
   it('colors the projects, types and statuses, whatever the order of the rows', async () => {
@@ -395,6 +432,24 @@ describe('SprintReportView, Copy for Confluence', () => {
     expect(wrapper.get('[data-testid="confluence-status"]').text()).toBe(
       'Copied: paste it in a Confluence page.',
     );
+  });
+
+  it('sends the assignee sort of the screen to the export', async () => {
+    stubClipboard();
+    const { wrapper, reportUrls } = await mountView('/reports/2/report', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json({ sprint: 2, team: null, html: HTML }),
+    });
+
+    await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+
+    expect(params(reportUrls.find((url) => url.pathname.endsWith('/confluence')))).toEqual([
+      ['sort', 'assignee'],
+      ['order', 'asc'],
+    ]);
   });
 
   it('keeps the report order while the screen is not sorted', async () => {

@@ -10,7 +10,7 @@ import {
 } from '@kanbai/poker-server/protocol';
 import { z } from 'zod';
 import { refuse } from '@kanbai/core';
-import { CliError, EXIT_CODES, UsageError } from './errors.js';
+import { CliError, UsageError } from './errors.js';
 import { DEFAULT_PORT } from './serve.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -95,7 +95,6 @@ export async function inviteThroughKanbai(
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new CliError(
-        EXIT_CODES.forge,
         url.startsWith(origin) ? 'kanbai-unreachable' : 'poker-unreachable',
         url.startsWith(origin)
           ? `KanbAI does not answer on ${origin} (${reason}). Start kanbai serve, or give its address with --kanbai-url or KANBAI_URL.`
@@ -111,7 +110,6 @@ export async function inviteThroughKanbai(
     const error = errorSchema.safeParse(body);
     if (!error.success || status >= 500) {
       throw new CliError(
-        EXIT_CODES.forge,
         'poker-error',
         `${url} answered ${String(status)}${error.success ? `: ${error.data.error.message}` : '.'}`,
         { url, status },
@@ -131,7 +129,6 @@ export async function inviteThroughKanbai(
   const ticket = inviteTicketSchema.safeParse(ticketCall.body);
   if (!ticket.success) {
     throw new CliError(
-      EXIT_CODES.forge,
       'poker-error',
       `${origin} answered something that is not a KanbAI poker invitation.`,
       { url: origin },
@@ -149,7 +146,6 @@ export async function inviteThroughKanbai(
   const invite = inviteSchema.safeParse(inviteCall.body);
   if (!invite.success) {
     throw new CliError(
-      EXIT_CODES.forge,
       'poker-error',
       `${url} answered something that is not a KanbAI poker room.`,
       { url },
@@ -197,7 +193,6 @@ export function createPokerClient(
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new CliError(
-        EXIT_CODES.forge,
         'poker-unreachable',
         `The poker room does not answer on ${url} (${reason}). Check the URL and that the room runs.`,
         { url },
@@ -208,7 +203,6 @@ export function createPokerClient(
     const error = errorSchema.safeParse(body);
     if (!error.success || response.status >= 500) {
       throw new CliError(
-        EXIT_CODES.forge,
         'poker-error',
         `The poker room answered ${String(response.status)}${error.success ? `: ${error.data.error.message}` : '.'}`,
         { url, status: response.status },
@@ -223,7 +217,6 @@ export function createPokerClient(
     const result = schema.safeParse(body);
     if (!result.success) {
       throw new CliError(
-        EXIT_CODES.forge,
         'poker-error',
         `${url} answered something that is not a KanbAI poker room.`,
         { url },

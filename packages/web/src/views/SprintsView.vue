@@ -21,9 +21,7 @@ import { useRepoNames } from '../composables/useRepoNames.js';
 /**
  * `/reports`: every sprint, highest number first, with its state, dates, repositories and story
  * points, and the sprint warnings. The server sums the story points of each sprint
- * (`GET /api/sprints?totals=true`). Each row copies its meeting report for Confluence, in the
- * report's default order; only the last row copied shows its message, and a row whose totals are
- * missing (a repository cannot be read) cannot copy an incomplete report.
+ * (`GET /api/sprints?totals=true`). Each row copies its meeting report for Confluence.
  */
 const listApi = useApi();
 const { repoLabel } = useRepoNames();
@@ -38,6 +36,15 @@ const repoWarnings = computed(() => body.value?.repoWarnings ?? []);
 const sprintWarnings = computed(() => body.value?.warnings ?? []);
 /** The sprint whose meeting report was copied last: the clipboard holds it. */
 const lastCopied = ref<number | null>(null);
+/**
+ * Why no row may copy: a repository that cannot be read is missing from the reports (its
+ * milestones or its issues), so a copy would miss its tasks without a word.
+ */
+const copyBlocked = computed(() =>
+  repoWarnings.value.length > 0 || sprints.value.some((sprint) => sprint.totals === null)
+    ? 'A repository cannot be read (see the warnings above): the copy would miss its tasks.'
+    : undefined,
+);
 
 async function load(): Promise<void> {
   const read = await listApi.call((api) => api.api.sprints.$get({ query: { totals: 'true' } }));
@@ -182,16 +189,11 @@ onMounted(() => void load());
                 <ConfluenceCopyButton
                   :number="sprint.number"
                   :sort="null"
-                  :label="`Copy ${sprint.name} for Confluence`"
-                  :disabled="sprint.totals === null"
-                  :title="
-                    sprint.totals === null
-                      ? 'A repository of the sprint cannot be read: the copy would miss its tasks.'
-                      : undefined
-                  "
+                  :label="`Copy for Confluence, ${sprint.name}`"
+                  :disabled-reason="copyBlocked"
                   :current="lastCopied === null || lastCopied === sprint.number"
                   stacked
-                  @copy="lastCopied = sprint.number"
+                  @copied="lastCopied = sprint.number"
                 />
                 <RouterLink
                   :to="`/reports/${sprint.number}/report`"

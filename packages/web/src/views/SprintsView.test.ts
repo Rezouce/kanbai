@@ -197,7 +197,7 @@ describe('SprintsView, Copy for Confluence', () => {
 
     const actions = wrapper.get('[data-testid="sprint-row-2"] td:last-child');
     expect(actions.text()).toMatch(/Copy for Confluence.*Meeting report/);
-    expect(button(wrapper, 2).attributes('aria-label')).toBe('Copy Sprint 2 for Confluence');
+    expect(button(wrapper, 2).attributes('aria-label')).toBe('Copy for Confluence, Sprint 2');
     expect(wrapper.get('thead th:last-child').text()).toBe('Actions');
   });
 
@@ -238,23 +238,72 @@ describe('SprintsView, Copy for Confluence', () => {
     expect(status(wrapper, 3)).toBe('');
   });
 
-  it('copies a sprint without story points, not one whose repositories cannot all be read', async () => {
+  it('copies a sprint without story points', async () => {
     const { written } = stubClipboard();
-    const { wrapper, api } = await mountView({
-      'GET /api/sprints': list([sprint(3, 'active', totals(0, null)), sprint(2, 'closed')]),
+    const { wrapper } = await mountView({
+      'GET /api/sprints': list([sprint(3, 'active', totals(0, null))]),
       ...confluence(3),
     });
-
-    expect(button(wrapper, 2).attributes('disabled')).toBeDefined();
-    expect(button(wrapper, 2).element.closest('[title]')?.getAttribute('title')).toBe(
-      'A repository of the sprint cannot be read: the copy would miss its tasks.',
-    );
-    await copyRow(wrapper, 2);
-    expect(api.requests).toEqual(['GET /api/sprints']);
 
     await copyRow(wrapper, 3);
     expect(written).toHaveLength(1);
     expect(status(wrapper, 3)).toBe('Copied: paste it in a Confluence page.');
+  });
+
+  it('copies no report while a repository cannot be read, and says why on each row', async () => {
+    const blocked =
+      'A repository cannot be read (see the warnings above): the copy would miss its tasks.';
+    // Unreadable issues: the totals of the sprint are missing.
+    const issues = await mountView({
+      'GET /api/sprints': list([sprint(3, 'active', totals(2, null)), sprint(2, 'closed')]),
+      ...confluence(3),
+    });
+    // Unreadable milestones: the repository is missing from every sprint, totals still summed.
+    const milestones = await mountView({
+      'GET /api/sprints': list([sprint(3, 'active', totals(2, null))], {
+        repoWarnings: [
+          { repo: WEB, code: 'unreachable', message: 'gitlab.example.com cannot be reached.' },
+        ],
+      }),
+      ...confluence(3),
+    });
+
+    for (const [{ wrapper, api }, rows] of [
+      [issues, [3, 2]],
+      [milestones, [3]],
+    ] as const) {
+      for (const number of rows) {
+        expect(button(wrapper, number).attributes('disabled')).toBeDefined();
+        expect(status(wrapper, number)).toBe(blocked);
+        await copyRow(wrapper, number);
+      }
+      expect(api.requests).toEqual(['GET /api/sprints']);
+    }
+  });
+
+  it('says Copied on the row whose copy ended last, when an earlier copy answers late', async () => {
+    const { written } = stubClipboard();
+    let answer3: () => void = () => undefined;
+    const { wrapper } = await mountView({
+      'GET /api/sprints': sprints,
+      'GET /api/sprints/3/report/confluence': () =>
+        new Promise<Response>((resolve) => {
+          answer3 = () => {
+            resolve(Response.json({ sprint: 3, team: null, html: HTML }));
+          };
+        }),
+      ...confluence(2),
+    });
+
+    await button(wrapper, 3).trigger('click');
+    await copyRow(wrapper, 2);
+    expect(status(wrapper, 2)).toBe('Copied: paste it in a Confluence page.');
+    answer3();
+    await flushPromises();
+
+    expect(written).toHaveLength(2);
+    expect(status(wrapper, 3)).toBe('Copied: paste it in a Confluence page.');
+    expect(status(wrapper, 2)).toBe('');
   });
 
   it('says on the row why the report could not be read', async () => {

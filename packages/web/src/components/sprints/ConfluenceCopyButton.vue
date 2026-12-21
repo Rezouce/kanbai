@@ -16,6 +16,8 @@ const props = withDefaults(
     number: number;
     sort: { column: ExportColumn; descending: boolean } | null;
     disabled?: boolean;
+    /** Why the button cannot copy: disables it and shows the reason in place of the message. */
+    disabledReason?: string | undefined;
     /** The button's accessible name, when several buttons share a screen. */
     label?: string | undefined;
     /** False once another button has copied since: the clipboard no longer holds this copy. */
@@ -23,20 +25,27 @@ const props = withDefaults(
     /** The message under the button, wrapped, so that a table cell keeps its width. */
     stacked?: boolean;
   }>(),
-  { disabled: false, label: undefined, current: true, stacked: false },
+  { disabled: false, disabledReason: undefined, label: undefined, current: true, stacked: false },
 );
 
-/** `copy`: a copy starts, before the clipboard is written. */
-const emit = defineEmits<{ copy: [] }>();
+/** `copied`: the clipboard now holds this report. */
+const emit = defineEmits<{ copied: [] }>();
 
 const { send, loading } = useApi();
 const status = ref<'idle' | 'copied' | 'failed'>('idle');
 const failure = ref('');
 
 watch(
-  () => [props.number, props.sort, props.current],
+  () => [props.number, props.sort],
   () => {
     status.value = 'idle';
+  },
+);
+// Another button copied since: this one's message no longer tells what the clipboard holds.
+watch(
+  () => props.current,
+  (current) => {
+    if (!current) status.value = 'idle';
   },
 );
 
@@ -76,7 +85,6 @@ function tableText(html: string): string {
 
 async function copy(): Promise<void> {
   status.value = 'idle';
-  emit('copy');
   // The clipboard write starts in the click, the content follows: browsers that require a user
   // gesture (Safari) keep it while the report is read.
   const html = exportHtml();
@@ -89,6 +97,7 @@ async function copy(): Promise<void> {
       }),
     ]);
     status.value = 'copied';
+    emit('copied');
   } catch (error) {
     const apiError = await html.then(
       () => null,
@@ -112,20 +121,25 @@ async function copy(): Promise<void> {
     <span
       class="text-xs"
       :class="[
-        status === 'failed' ? 'text-danger-text' : 'text-success-text',
+        disabledReason !== undefined
+          ? 'text-text-muted'
+          : status === 'failed'
+            ? 'text-danger-text'
+            : 'text-success-text',
         stacked ? 'max-w-48 text-right' : '',
       ]"
       role="status"
       data-testid="confluence-status"
     >
-      <template v-if="status === 'copied'">Copied: paste it in a Confluence page.</template>
+      <template v-if="disabledReason !== undefined">{{ disabledReason }}</template>
+      <template v-else-if="status === 'copied'">Copied: paste it in a Confluence page.</template>
       <template v-else-if="status === 'failed'">{{ failure }}</template>
     </span>
     <AppButton
       size="sm"
       class="whitespace-nowrap"
       icon="copy"
-      :disabled="disabled || loading"
+      :disabled="disabled || disabledReason !== undefined || loading"
       :aria-label="label"
       data-testid="confluence-copy"
       @click="copy"

@@ -163,7 +163,7 @@ const glGqlNoteSchema = z.object({
 export type GitLabGqlNote = z.output<typeof glGqlNoteSchema>;
 
 /** A work item status (`WorkItemStatus`). `category` is lowercase (`in_progress`). */
-export const glGqlStatusSchema = z.object({
+const glGqlStatusSchema = z.object({
   id: z.string(),
   name: z.string(),
   category: z.string().nullish(),

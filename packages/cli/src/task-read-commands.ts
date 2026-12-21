@@ -50,7 +50,6 @@ export function registerTaskReadCommands(program: Command, context: CommandConte
     .option('--no-ready', 'only tasks not Ready for work')
     .option('--blocked', 'only blocked tasks')
     .option('--no-blocked', 'only tasks not blocked')
-    .option('--needs-attention', 'only tasks with an anomaly')
     .addOption(
       new Option(
         '--sort <order>',

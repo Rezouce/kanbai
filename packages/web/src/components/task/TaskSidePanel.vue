@@ -15,6 +15,7 @@ import { PRIORITIES } from '../backlog/backlog.js';
 import {
   taskEndpoint,
   taskParam,
+  typeChoices,
   type ForgeUser,
   type Priority,
   type TaskBody,
@@ -80,13 +81,7 @@ const assignee = useOptimisticField(
   },
 );
 
-/** The repository's types, plus the task's own when `.kanbai.yaml` does not list it. */
-const typeOptions = computed(() => {
-  const current = type.value.value;
-  return current === null || props.types.includes(current)
-    ? props.types
-    : [...props.types, current];
-});
+const typeOptions = computed(() => typeChoices(props.types, type.value.value));
 
 /** The repository's teams, plus the task's own when `.kanbai.yaml` does not declare it. */
 const teamOptions = computed(() => {
@@ -187,8 +182,8 @@ const fieldClass =
             @change="type.set(onSelect($event))"
           >
             <option v-if="type.value.value === null" value="" disabled>No single type</option>
-            <option v-for="key in typeOptions" :key="key" :value="key">
-              {{ key }}{{ types.includes(key) ? '' : ' (unknown)' }}
+            <option v-for="choice in typeOptions" :key="choice.value" :value="choice.value">
+              {{ choice.label }}
             </option>
           </select>
           <SaveStatus

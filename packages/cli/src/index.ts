@@ -1,14 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { z } from 'zod';
-
-/** Version of the `kanbai` package, read from its package.json (one level above src/ and dist/). */
-export function readVersion(): string {
-  const manifest: unknown = JSON.parse(
-    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-  );
-  return z.object({ version: z.string() }).parse(manifest).version;
-}
-
+export { readVersion } from './version.js';
 export { readAgentGuide } from './agent-guide.js';
 export { EXIT_CODES, UsageError, type ExitCode } from './errors.js';
 export { parseDodFile } from './inputs.js';

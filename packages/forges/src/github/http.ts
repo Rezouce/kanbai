@@ -43,7 +43,10 @@ export function isInvalidField(error: unknown, field: string): boolean {
 }
 
 /** REST API version KanbAI is written against. */
-const GITHUB_API_VERSION = '2022-11-28';
+export const GITHUB_API_VERSION = '2022-11-28';
+
+/** The media type of every GitHub REST request. */
+export const GITHUB_REST_ACCEPT = 'application/vnd.github+json';
 
 export interface GitHubHttpOptions {
   readonly host: string;
@@ -131,7 +134,7 @@ export class GitHubHttp {
       url,
       method,
       token: await this.#options.token(),
-      accept: 'application/vnd.github+json',
+      accept: GITHUB_REST_ACCEPT,
       headers: { 'X-GitHub-Api-Version': GITHUB_API_VERSION },
       body,
       unreachable: `Cannot reach ${this.#options.host}`,

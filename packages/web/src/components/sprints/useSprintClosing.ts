@@ -206,26 +206,29 @@ export function useSprintClosing(onFirstRead: () => void) {
   const upToDate = computed(
     () => checkedEntries.value === requestText.value && !validateApi.loading.value,
   );
-  /** Tasks whose status is being written on the forge: the closing waits for them. */
-  const savingStatuses = ref(new Set<string>());
+  /**
+   * Keys of the tasks with a status or type write on its way to the forge: the closing waits for
+   * them, since it writes the status and the type read from the forge.
+   */
+  const savingTasks = ref(new Set<string>());
 
-  function onStatusSaving(task: ClosingTask, saving: boolean): void {
-    const next = new Set(savingStatuses.value);
+  function onSaving(task: ClosingTask, saving: boolean): void {
+    const next = new Set(savingTasks.value);
     if (saving) next.add(taskKey(task.ref));
     else next.delete(taskKey(task.ref));
-    savingStatuses.value = next;
+    savingTasks.value = next;
   }
 
   /**
-   * A status of a task shown is being written. A task the sprint read again no longer shows does
-   * not count: its select is gone and will not say when its write ends.
+   * A status or a type of a task shown is being written. A task the sprint read again no longer
+   * shows does not count: its select is gone and will not say when its write ends.
    */
-  const writingStatus = computed(() =>
-    tasks.value.some((task) => savingStatuses.value.has(taskKey(task.ref))),
+  const writingField = computed(() =>
+    tasks.value.some((task) => savingTasks.value.has(taskKey(task.ref))),
   );
 
   // A sprint closed or replaced since it was read cannot be closed from this form, nor while a
-  // status it would write is still on its way.
+  // status or a type it would write is still on its way.
   const closable = computed(
     () =>
       upToDate.value &&
@@ -233,7 +236,7 @@ export function useSprintClosing(onFirstRead: () => void) {
       !hoursTypingErrors.value &&
       closed.value === null &&
       !sprintGone.value &&
-      !writingStatus.value,
+      !writingField.value,
   );
   const violationCount = computed(
     () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
@@ -313,8 +316,7 @@ export function useSprintClosing(onFirstRead: () => void) {
     task: ClosingTask,
     { status, assignee }: { status: TaskStatus; assignee: string | null },
   ): void {
-    const current = preparation.value;
-    if (current === null) return;
+    if (preparation.value === null) return;
     const draft = draftOf(task);
     const before = initialDraft(task);
     if (draft.done === before.done && draft.remaining === before.remaining) {
@@ -326,14 +328,29 @@ export function useSprintClosing(onFirstRead: () => void) {
       // The 0 of a Done task is not an estimate of what remains once it is open again.
       draft.remaining = '';
     }
+    patchTask(task, { status, assignee });
+    void validate();
+  }
+
+  /** The type read back after a write from the form. */
+  function onTypeChanged(task: ClosingTask, type: string | null): void {
+    patchTask(task, { type });
+  }
+
+  /** Replaces `task` in the preparation with the values read back from the forge. */
+  function patchTask(
+    task: ClosingTask,
+    patch: Partial<Pick<ClosingTask, 'status' | 'assignee' | 'type'>>,
+  ): void {
+    const current = preparation.value;
+    if (current === null) return;
     const key = taskKey(task.ref);
     preparation.value = {
       ...current,
       tasks: current.tasks.map((item) =>
-        taskKey(item.ref) === key ? { ...item, status, assignee } : item,
+        taskKey(item.ref) === key ? { ...item, ...patch } : item,
       ),
     };
-    void validate();
   }
 
   /** The request of the check on its way, so that it is not sent twice. */
@@ -530,7 +547,8 @@ export function useSprintClosing(onFirstRead: () => void) {
     invalid,
     messagesOf,
     onStatusChanged,
-    onStatusSaving,
+    onTypeChanged,
+    onSaving,
     validate,
     reloadSprint,
     closeSprint,

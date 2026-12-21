@@ -427,20 +427,7 @@ function clearFilters(): void {
         >Open Repositories</RouterLink
       >
     </WarningList>
-    <ul
-      v-if="otherWarnings.length > 0"
-      role="status"
-      class="m-0 flex list-none flex-col gap-1 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
-    >
-      <li
-        v-for="(warning, index) in otherWarnings"
-        :key="index"
-        data-testid="task-warning"
-        :data-code="warning.code"
-      >
-        {{ warning.message }}
-      </li>
-    </ul>
+    <WarningList :warnings="otherWarnings" item-testid="task-warning" />
 
     <p
       v-if="notice"

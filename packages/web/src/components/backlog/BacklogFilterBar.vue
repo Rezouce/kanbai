@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppButton from '../ui/AppButton.vue';
+import { filterPillClass } from '../ui/pill.js';
 import FilterDropdown from './FilterDropdown.vue';
 import {
   hasFilters,
+  isNotReadyNotBlocked,
+  toggleNotReadyNotBlocked,
   type BacklogFilters,
   type FilterChoice,
   type FilterGroup,
@@ -15,10 +18,16 @@ import {
  * Filters bar of the backlog (v1 `TaskFilterBar`): one drop-down of checkboxes per filter, whose
  * button names the single selected value or counts them. The filters live in the parent
  * (`v-model`). One drop-down is open at a time; a click outside or Escape closes it.
+ * When the groups hold Ready and Blocked (the backlog, not the Kanban), a Needs attention button
+ * after the drop-downs ticks Not ready and Not blocked, or unticks them when it is on
+ * (`aria-pressed`).
  * With `sprintName` (the active sprint) and `v-model:sprint-tasks`, a last drop-down hides or
  * shows the tasks of that sprint; it is not one of the filters, so Clear filters leaves it.
  */
-const props = defineProps<{ groups: readonly FilterGroup[]; sprintName?: string | null }>();
+const props = defineProps<{
+  groups: readonly FilterGroup[];
+  sprintName?: string | null;
+}>();
 const model = defineModel<BacklogFilters>({ required: true });
 const sprintTasks = defineModel<SprintTasks>('sprintTasks');
 
@@ -35,6 +44,12 @@ function choicesOf(group: FilterGroup): FilterChoice[] {
     .map((value) => ({ value, label: value === '' ? '(none)' : value }));
   return [...group.choices, ...extra];
 }
+
+const attentionButton = computed(
+  () =>
+    props.groups.some((group) => group.key === 'ready') &&
+    props.groups.some((group) => group.key === 'blocked'),
+);
 
 const groupsWithChoices = computed(() =>
   props.groups.map((group) => ({ ...group, all: choicesOf(group) })),
@@ -123,6 +138,17 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
         >{{ selected(group.key).length }}<span class="sr-only"> selected</span></span
       >
     </FilterDropdown>
+    <button
+      v-if="attentionButton"
+      type="button"
+      :class="filterPillClass(isNotReadyNotBlocked(model))"
+      :aria-pressed="isNotReadyNotBlocked(model) ? 'true' : 'false'"
+      title="Not ready and not blocked"
+      data-testid="filter-needs-attention"
+      @click="model = toggleNotReadyNotBlocked(model)"
+    >
+      Needs attention
+    </button>
     <FilterDropdown
       v-if="sprintName && sprintTasks !== undefined"
       id="sprintTasks"

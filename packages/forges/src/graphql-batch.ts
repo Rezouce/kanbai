@@ -230,3 +230,11 @@ export async function runAliasedBatch<U, T>(
   await Promise.all(chunksOf(batch).map((units) => run(units)));
   return results;
 }
+
+/** Whether a GraphQL issue bundle includes every label and assignee without truncation. */
+export function gqlIssueComplete(issue: {
+  readonly labels: { readonly pageInfo: { readonly hasNextPage: boolean } };
+  readonly assignees: { readonly pageInfo: { readonly hasNextPage: boolean } };
+}): boolean {
+  return !issue.labels.pageInfo.hasNextPage && !issue.assignees.pageInfo.hasNextPage;
+}

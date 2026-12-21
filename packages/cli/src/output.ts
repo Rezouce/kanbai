@@ -1,21 +1,18 @@
 import type {
   BacklogItem,
   CapacityHistory,
+  CheckConsistencyResult,
   FollowedRepository,
   ForgeUpload,
   ForgeUser,
-  MeetingReportRow,
+  MeetingReportResult,
   PendingReview,
   ProvisionLabelsResult,
   RepoRef,
   RepoRules,
   RepoWarning,
-  ReportWarning,
   Sprint,
-  SprintMismatch,
-  SprintState,
   SprintTaskItem,
-  SprintTotals,
   SprintWarning,
   TaskDetail,
   TimeReportResult,
@@ -191,20 +188,7 @@ export interface SprintQueueOutput {
 }
 
 /** `kanbai sprint report`: the meeting report of a sprint. */
-export interface SprintReportOutput {
-  readonly sprint: number;
-  /** Team of the sprint: the user's, null when they have none. */
-  readonly team: string | null;
-  readonly state: SprintState;
-  readonly startedOn: string | null;
-  readonly closedOn: string | null;
-  readonly rows: readonly MeetingReportRow[];
-  /** Story points totals of `rows`: planned SP, Done SP (null while no row is closed), and the Done SP of Not planned tasks. */
-  readonly totals: SprintTotals;
-  readonly warnings: readonly ReportWarning[];
-  readonly sprintWarnings: readonly SprintWarning[];
-  readonly repoWarnings: readonly RepoWarning[];
-}
+export type SprintReportOutput = Omit<Extract<MeetingReportResult, { ok: true }>, 'ok'>;
 
 /** `kanbai sprint capacity`: Done SP of the last closed sprints. */
 export type SprintCapacityOutput = CapacityHistory;
@@ -213,13 +197,7 @@ export type SprintCapacityOutput = CapacityHistory;
 export type SprintTimeOutput = Omit<Extract<TimeReportResult, { ok: true }>, 'ok'>;
 
 /** `kanbai sprint check`: closing comments against milestone summaries. */
-export interface SprintCheckOutput {
-  readonly sprint: number;
-  /** Team of the sprint: the user's, null when they have none. */
-  readonly team: string | null;
-  readonly mismatches: readonly SprintMismatch[];
-  readonly repoWarnings: readonly RepoWarning[];
-}
+export type SprintCheckOutput = Omit<Extract<CheckConsistencyResult, { ok: true }>, 'ok'>;
 
 /** `kanbai serve`, once the server listens. It keeps running until the process stops. */
 export interface ServeOutput {

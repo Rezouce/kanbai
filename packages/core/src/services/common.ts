@@ -1,5 +1,5 @@
 import type { IssueSnapshot, RepoRef } from '../domain/types.js';
-import { ForgeNotFoundError } from '../forge/errors.js';
+import { ForgeError, ForgeNotFoundError, type ForgeErrorContext } from '../forge/errors.js';
 import type { ForgeClient, ForgeStatusEvent, RepoBatchItem } from '../forge/forge-client.js';
 
 // Helpers shared by the services. This module imports no service: every service may import it.
@@ -72,17 +72,26 @@ export function violationList(
     .join('; ');
 }
 
+/** Trims surrounding whitespace and slashes from a repository path. */
+export function normalizeRepoPath(path: string): string {
+  return path.trim().replace(/^\/+|\/+$/g, '');
+}
+
 /**
  * Key of a repository, the same for every spelling of it: forges compare hosts and repository
  * paths case-insensitively.
  */
 export function repoKey(repo: RepoRef): string {
   const host = repo.host.trim().toLowerCase();
-  const path = repo.path
-    .trim()
-    .replace(/^\/+|\/+$/g, '')
-    .toLowerCase();
+  const path = normalizeRepoPath(repo.path).toLowerCase();
   return `${repo.forge}:${host}/${path}`;
+}
+
+/** Context for a `ForgeError` wrapping `cause` during an operation on `repo`. */
+export function forgeErrorContext(cause: unknown, repo: RepoRef): ForgeErrorContext {
+  return cause instanceof ForgeError
+    ? { forge: cause.forge, host: cause.host, status: cause.status, cause }
+    : { forge: repo.forge, host: repo.host, status: null, cause };
 }
 
 /** The repositories by forge host, so that a batched read reads each host once. */

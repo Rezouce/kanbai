@@ -20,6 +20,10 @@ export interface ForgeEndpoint {
 export const byCreation = (a: { createdAt: string }, b: { createdAt: string }): number =>
   Date.parse(a.createdAt) - Date.parse(b.createdAt);
 
+/** Case-insensitive cache key for one issue of a repository (`owner/name#12`). */
+export const issueKey = (path: string, number: number): string =>
+  `${path.toLowerCase()}#${String(number)}`;
+
 /** The context of a `ForgeError` about `endpoint`. */
 export function forgeContext(
   endpoint: Pick<ForgeEndpoint, 'forge' | 'host'>,

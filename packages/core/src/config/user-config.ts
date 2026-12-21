@@ -30,7 +30,7 @@ const repoEntrySchema = z.strictObject({
 });
 
 /** A team key as the configuration accepts it. */
-export const teamKeySchema = z.string().regex(TEAM_KEY_PATTERN, {
+const teamKeySchema = z.string().regex(TEAM_KEY_PATTERN, {
   error: 'expected a lowercase kebab-case team key (a-z, 0-9 and single hyphens)',
 });
 
@@ -46,7 +46,10 @@ export interface UserConfig {
   readonly repos: readonly RepoRef[];
   /** Display names of repositories, by `repoNameKey`. Kept on the repository entries in the file. */
   readonly names?: Readonly<Record<string, string>>;
-  /** Team of the user (a team key of `.kanbai.yaml`), absent when the user has none. */
+  /**
+   * Team of the user (a team key of the `teams` of a `.kanbai.yaml`, or one found in the sprint
+   * milestones of repositories without `teams`), absent when the user has none.
+   */
   readonly team?: string;
 }
 

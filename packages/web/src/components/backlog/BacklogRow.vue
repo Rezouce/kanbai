@@ -9,9 +9,18 @@ import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import { inActiveSprint as inActive } from './sprint-actions.js';
 import { taskPath, type TaskBody } from '../task/task.js';
+import TypePillSelect from '../task/TypePillSelect.vue';
 import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
+import { isInteractiveTarget } from '../ui/dom.js';
 import UserAvatar from '../ui/UserAvatar.vue';
-import { PRIORITIES, priorityOf, rowState, type BacklogItem, type Priority } from './backlog.js';
+import {
+  PRIORITIES,
+  priorityOf,
+  ROW_STRIPES,
+  rowState,
+  type BacklogItem,
+  type Priority,
+} from './backlog.js';
 import { parseStoryPoints } from '../../decimal.js';
 import { repoHostPath } from '../repositories/repositories.js';
 
@@ -65,14 +74,6 @@ const { send } = useApi();
 
 const state = computed(() => rowState(props.item));
 
-const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
-  blocked: 'bg-danger',
-  attention: 'bg-warning',
-  'in-progress': 'bg-accent',
-  ready: 'bg-success',
-  none: 'bg-transparent',
-};
-
 async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>): Promise<void> {
   let result;
   try {
@@ -86,14 +87,6 @@ async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>
 
 // The fields of the row write one after the other, so that the forge ends with the last values.
 const { priority, type, storyPoints: points } = useTaskFieldWrites(() => props.item, write);
-
-/** The repository's types, plus the task's own when `.kanbai.yaml` does not list it. */
-const typeOptions = computed(() => {
-  const current = type.value.value;
-  return current === null || props.types.includes(current)
-    ? props.types
-    : [...props.types, current];
-});
 
 const pointsText = ref('');
 watch(
@@ -143,8 +136,7 @@ const onSelect = (event: Event): string =>
  * control or ends a text selection.
  */
 function onRowClick(event: MouseEvent): void {
-  const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('a, button, input, select, textarea, label') != null) return;
+  if (isInteractiveTarget(event)) return;
   if ((window.getSelection()?.toString() ?? '') !== '') return;
   if (props.selection !== undefined) {
     if (!selectDisabled.value) emit('toggle', !props.selection.selected);
@@ -176,7 +168,7 @@ function onRowClick(event: MouseEvent): void {
   >
     <span
       class="absolute inset-y-0 left-0 w-1"
-      :class="STRIPES[state.state]"
+      :class="ROW_STRIPES[state.state]"
       :title="state.label"
       aria-hidden="true"
       data-testid="row-state"
@@ -263,23 +255,13 @@ function onRowClick(event: MouseEvent): void {
       class="ml-auto flex flex-wrap items-center justify-end gap-3 max-sm:ml-0 max-sm:w-full max-sm:justify-start"
     >
       <span class="flex items-center gap-1 sm:min-w-44 sm:justify-end">
-        <span class="group relative inline-flex items-center">
-          <select
-            :value="type.value.value ?? ''"
-            :aria-label="`Type of ${item.ref}`"
-            :disabled="typeOptions.length === 0"
-            :title="typeOptions.length === 0 ? 'The rules of this repository cannot be read.' : ''"
-            :class="[PILL_SELECT, PILL_TONES[type.value.value === null ? 'neutral' : 'violet']]"
-            data-testid="row-type"
-            @change="type.set(onSelect($event))"
-          >
-            <option v-if="type.value.value === null" value="" disabled>No type</option>
-            <option v-for="key in typeOptions" :key="key" :value="key">
-              {{ key }}{{ types.includes(key) ? '' : ' (unknown)' }}
-            </option>
-          </select>
-          <AppIcon name="chevron" :size="10" :class="PILL_CHEVRON" />
-        </span>
+        <TypePillSelect
+          :value="type.value.value"
+          :types="types"
+          :aria-label="`Type of ${item.ref}`"
+          data-testid="row-type"
+          @change="type.set"
+        />
         <SaveStatus :state="type.state.value" class="w-3" data-testid="row-type-status" />
       </span>
 

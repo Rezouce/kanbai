@@ -20,6 +20,7 @@ import {
   DEFAULT_READ_CONCURRENCY,
   describeRepo,
   errorMessage,
+  forgeErrorContext,
   refusal,
   repoKey,
   sameRepo,
@@ -29,6 +30,7 @@ import {
 } from './common.js';
 import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
 import { createSprintConsistency, type SprintConsistency } from './sprint-consistency.js';
+import { findSprintMilestone } from './sprint-history.js';
 import {
   createSprintStart,
   type CapacitySource,
@@ -45,6 +47,7 @@ import {
   type ReadTask,
   type Unavailable,
 } from './sprint-tasks.js';
+import { createSprintTeams, type SprintTeams } from './sprint-teams.js';
 import { createSprintTimeReports, type SprintTimeReports } from './sprint-time.js';
 import type { ForgeProvider, RepositoryService } from './repositories.js';
 import {
@@ -199,12 +202,7 @@ export class SprintAddAfterCreateError extends ForgeError {
         `${name} was created and added to ${sprintTitle}, but reading it back failed (${reason}). ` +
         'The task is in the sprint, Not planned.',
     };
-    super(
-      messages[step],
-      cause instanceof ForgeError
-        ? { forge: cause.forge, host: cause.host, status: cause.status, cause }
-        : { forge: task.repo.forge, host: task.repo.host, status: null, cause },
-    );
+    super(messages[step], forgeErrorContext(cause, task.repo));
     this.task = task;
     this.sprint = sprint;
     this.step = step;
@@ -271,13 +269,14 @@ export interface SprintServiceOptions {
 /**
  * Sprints: discovery from the `Sprint <N>` milestones of the followed repositories, the start of
  * a sprint, the addition of a task to the active sprint, the closing (`SprintClosing`), the check
- * of a closed sprint (`SprintConsistency`), and the capacity history and meeting report
- * (`SprintReports`).
+ * of a closed sprint (`SprintConsistency`), the capacity history and meeting report
+ * (`SprintReports`), and the teams found in the sprints of repositories without `teams`
+ * (`SprintTeams`).
  * Business refusals are returned, forge errors thrown. Every write re-reads the tasks from the
  * forge first: a preview is never trusted.
  */
 export interface SprintService
-  extends SprintClosing, SprintConsistency, SprintReports, SprintTimeReports {
+  extends SprintClosing, SprintConsistency, SprintReports, SprintTimeReports, SprintTeams {
   /** Every sprint of the followed repositories, grouped by number. */
   listSprints(): Promise<ListSprintsResult>;
   /**
@@ -576,6 +575,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     ...createSprintConsistency(context),
     ...reports,
     ...time,
+    ...createSprintTeams({ repositories, readSprints: () => readSprints({ cached: true }) }),
 
     async listSprints() {
       const { sprints, warnings, repoWarnings } = await readSprints();
@@ -877,9 +877,7 @@ function closedMilestoneRefusal(
   action: string,
 ): Refusal<'sprint-milestone-closed', { readonly repo: RepoRef; readonly sprint: number }> | null {
   const title = sprintMilestoneTitle(sprint, sprints.team);
-  const milestone = sprints.milestones
-    .get(repoKey(repo))
-    ?.find((candidate) => candidate.title === title);
+  const milestone = findSprintMilestone(sprints.milestones, repo, sprint, sprints.team);
   if (milestone?.state !== 'closed') return null;
   return refusal(
     'sprint-milestone-closed',

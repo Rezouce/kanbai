@@ -3,8 +3,6 @@
  * and the milestone summaries, still agree. See `docs/forge-conventions.md`, "Sprints".
  */
 import {
-  inSprint,
-  parseMilestoneDescription,
   type MilestoneSummaryRow,
   type SprintClosingRecord,
   type SprintId,
@@ -16,6 +14,7 @@ import { describeRepo, errorMessage, type RepoWarning } from './common.js';
 import { findSprintMilestone, sprintRecordsOf } from './sprint-history.js';
 import {
   findSprint,
+  readMilestoneSummary,
   type ClosingSprintsRead,
   type Sprint,
   type SprintContext,
@@ -68,8 +67,6 @@ export type SprintMismatch =
       readonly row: MilestoneSummaryRow;
       readonly message: string;
     };
-
-export type SprintMismatchCode = SprintMismatch['code'];
 
 export type CheckConsistencyResult =
   | {
@@ -140,26 +137,12 @@ export function createSprintConsistency(context: SprintConsistencyContext): Spri
     const { number, team } = sprint;
     const title = sprint.name;
     const milestone = findSprintMilestone(read.milestones, repo, number, team);
-    if (milestone === undefined) return [];
-    const summary = parseMilestoneDescription(milestone.description).summary;
-    if (summary === undefined || !inSprint(summary, number, team)) {
-      // An open milestone without summary is a sprint that is not closed yet.
-      if (milestone.state === 'open') return [];
-      return [
-        {
-          code: 'missing-summary',
-          repo,
-          message: `The ${title} milestone of ${describeRepo(repo)} is closed but has no KanbAI summary.`,
-        },
-      ];
-    }
+    const summaryState = readMilestoneSummary(milestone, repo, number, team);
+    if (summaryState.kind === 'not-expected') return [];
+    if (summaryState.kind === 'missing') return [{ ...summaryState.warning, repo }];
     const mismatches: SprintMismatch[] = [];
-    if (summary.kind === 'corrupted') {
-      mismatches.push({
-        code: 'corrupted-summary',
-        repo,
-        message: `The summary in the ${title} milestone of ${describeRepo(repo)} was edited and cannot be read.`,
-      });
+    if (summaryState.kind === 'corrupted') {
+      mismatches.push({ ...summaryState.warning, repo });
     }
     let issues: readonly IssueSnapshot[];
     try {
@@ -172,7 +155,7 @@ export function createSprintConsistency(context: SprintConsistencyContext): Spri
       });
       return mismatches;
     }
-    const rows = summary.kind === 'summary' ? summary.rows : null;
+    const rows = summaryState.kind === 'summary' ? summaryState.rows : null;
     const numbers = [
       ...new Set([...(rows ?? []).map((row) => row.issue), ...issues.map((issue) => issue.number)]),
     ].sort((a, b) => a - b);

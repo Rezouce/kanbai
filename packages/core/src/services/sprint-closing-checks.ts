@@ -19,6 +19,8 @@ export interface SprintClosingTask {
   readonly ref: TaskRef;
   readonly title: string;
   readonly webUrl: string;
+  /** Type key of its `type:*` label, null without a single one (see `TaskFacts.type`). */
+  readonly type: string | null;
   /** Login of the assignee, null when there is none. */
   readonly assignee: string | null;
   /** Status now: the status at end the closing writes. */

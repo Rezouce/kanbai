@@ -10,6 +10,7 @@ describe('@kanbai/forges', () => {
       'createServices',
       'createTokenProvider',
       'describeError',
+      'fetchLatestRelease',
       'normalizeHost',
       'parseRepoUrl',
       'redactSecrets',

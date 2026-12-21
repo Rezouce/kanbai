@@ -11,14 +11,18 @@ import type {
 } from '@kanbai/core';
 import { parseSprintMilestoneTitle } from '@kanbai/core';
 import type { z } from 'zod';
-import { graphqlPages, runAliasedBatch, type GraphqlErrorEntry } from '../graphql-batch.js';
+import {
+  gqlIssueComplete,
+  graphqlPages,
+  runAliasedBatch,
+  type GraphqlErrorEntry,
+} from '../graphql-batch.js';
 import { byCreation } from '../forge-http.js';
 import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import {
   gqlCommentOf,
   gqlToRestMilestone,
   gqlRules,
-  issueComplete,
   issueWhat,
   labelOf,
   milestoneOf,
@@ -186,7 +190,7 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
       );
       return next.repository.issues;
     }, first);
-    if (!complete || !issues.every(issueComplete)) return client.listOpenIssues(path);
+    if (!complete || !issues.every(gqlIssueComplete)) return client.listOpenIssues(path);
     return issues.map((issue) => gqlSnapshot(path, issue));
   }
 
@@ -222,7 +226,7 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
       // Another team's sprint (or a title that only contains the team key) is not read.
       if (parseSprintMilestoneTitle(milestone.title, team) === null) continue;
       const { issues } = milestone;
-      if (issues.pageInfo.hasNextPage || !issues.nodes.every(issueComplete)) continue;
+      if (issues.pageInfo.hasNextPage || !issues.nodes.every(gqlIssueComplete)) continue;
       milestoneIssues[milestone.title] = issues.nodes.map((issue) => ({
         issue: gqlSnapshot(path, issue),
         // Comments that did not fit are read by the caller, with its limit on concurrent reads.
@@ -293,7 +297,7 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
         !rawIssue.timelineItems.pageInfo.hasNextPage &&
         !rawIssue.closedByPullRequestsReferences.pageInfo.hasNextPage;
       const [issue, comments, events] = await Promise.all([
-        issueComplete(rawIssue) ? gqlSnapshot(path, rawIssue) : client.getIssue(path, number),
+        gqlIssueComplete(rawIssue) ? gqlSnapshot(path, rawIssue) : client.getIssue(path, number),
         rawIssue.comments.pageInfo.hasNextPage
           ? client.listComments(path, number)
           : rawIssue.comments.nodes.map(gqlCommentOf).sort(byCreation),

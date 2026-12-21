@@ -70,9 +70,6 @@ const repoRulesSchema = z.strictObject(
 /** Rules of one task type, from `.kanbai.yaml`. */
 export type TypeRule = z.output<typeof typeRuleSchema>;
 
-/** Whether a task type needs an estimate (`sp:*` label) to enter a sprint. */
-export type StoryPointsPolicy = TypeRule['storyPoints'];
-
 /** Validated content of a repository's `.kanbai.yaml`. */
 export type RepoRules = z.infer<typeof repoRulesSchema>;
 

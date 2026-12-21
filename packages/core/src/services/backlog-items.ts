@@ -9,6 +9,7 @@ import type {
   Status,
   StoryPoints,
 } from '../domain/types.js';
+import { normalizeRepoPath } from './common.js';
 import type { Readiness, ReadyBlocker } from './readiness.js';
 import { sprintMilestoneTitle } from './sprint-model.js';
 
@@ -136,12 +137,7 @@ export function matches(
 ): (item: BacklogItem) => boolean {
   const oneOf = <T>(values: readonly T[] | undefined, value: T): boolean =>
     values === undefined || values.length === 0 || values.includes(value);
-  const repos = filters.repo?.map((repo) =>
-    repo
-      .trim()
-      .replace(/^\/+|\/+$/g, '')
-      .toLowerCase(),
-  );
+  const repos = filters.repo?.map((repo) => normalizeRepoPath(repo).toLowerCase());
   const sprints = filters.sprint?.map((sprint) => sprintMilestoneTitle(sprint, team));
   return (item) =>
     (repos === undefined ||

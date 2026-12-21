@@ -170,7 +170,7 @@ export const openPullRequestsSchema = z.object({
 // ---------------------------------------------------------------------------------------------
 // GraphQL bundle reads of the task screens (`GITHUB_BATCH_SHAPES`, `GITHUB_TASK_BUNDLE_QUERY`)
 
-export const gqlMilestoneSchema = z.object({
+const gqlMilestoneSchema = z.object({
   number: z.number().int(),
   title: z.string(),
   state: z.enum(['OPEN', 'CLOSED']),
@@ -179,7 +179,7 @@ export const gqlMilestoneSchema = z.object({
 });
 export type GitHubGqlMilestone = z.output<typeof gqlMilestoneSchema>;
 
-export const gqlCommentSchema = z.object({
+const gqlCommentSchema = z.object({
   databaseId: z.number().int(),
   author: gqlActor,
   body: z.string(),
@@ -188,7 +188,7 @@ export const gqlCommentSchema = z.object({
 });
 export type GitHubGqlComment = z.output<typeof gqlCommentSchema>;
 
-export const gqlIssueSchema = z.object({
+const gqlIssueSchema = z.object({
   number: z.number().int(),
   title: z.string(),
   body: z.string(),

@@ -9,4 +9,5 @@ export {
 export { InvalidRepoUrlError, parseRepoUrl, type RepoLocation } from './auth/repo-url.js';
 export { createForgeProvider } from './provider.js';
 export { describeError, redactSecrets } from './errors.js';
+export { fetchLatestRelease, type LatestRelease } from './github/latest-release.js';
 export { createServices, type ForgeMode, type Services } from './services.js';

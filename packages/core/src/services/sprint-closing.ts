@@ -31,7 +31,14 @@ import {
   LabelCaseConflictError,
   existingLabelName,
 } from './labels.js';
-import { describeRepo, errorMessage, refusal, sameRepo, withLateIssues } from './common.js';
+import {
+  describeRepo,
+  errorMessage,
+  forgeErrorContext,
+  refusal,
+  sameRepo,
+  withLateIssues,
+} from './common.js';
 import {
   checkEntries,
   checkHours,
@@ -330,9 +337,7 @@ export class SprintCloseIncompleteError extends ForgeError {
       `Sprint ${String(sprint)} was only partly closed: ${describeRepo(failedRepo)} failed (${reason}). ` +
         `Done so far: ${done.length === 0 ? 'nothing' : done.join('; ')}. ` +
         'Nothing was rolled back. Close again to finish: closing comments already posted are kept.',
-      cause instanceof ForgeError
-        ? { forge: cause.forge, host: cause.host, status: cause.status, cause }
-        : { forge: failedRepo.forge, host: failedRepo.host, status: null, cause },
+      forgeErrorContext(cause, failedRepo),
     );
     this.sprint = sprint;
     this.progress = progress;
@@ -439,7 +444,8 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       return {
         ref,
         title: issue.title,
-        type: saved === undefined ? facts.type : saved.type,
+        // The type can still change on the forge after an interrupted closing: it is read there.
+        type: facts.type,
         assignee: saved === undefined ? (facts.assignee?.login ?? null) : saved.assignee,
         trackedHours: confirmedHours.get(ref) ?? saved?.trackedHours ?? 0,
       };
@@ -764,6 +770,7 @@ function closingTask(
     ref,
     title: issue.title,
     webUrl: issue.webUrl,
+    type: facts.type,
     assignee: facts.assignee?.login ?? null,
     status: facts.status,
     estimate: facts.estimate,

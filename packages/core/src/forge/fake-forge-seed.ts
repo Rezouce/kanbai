@@ -294,7 +294,7 @@ const repoSchema = z.strictObject({
 });
 
 /** Schema of `FakeForgeSeed`. Strict: unknown keys are errors, so typos are caught. */
-export const fakeForgeSeedSchema = z.strictObject({
+const fakeForgeSeedSchema = z.strictObject({
   forge: z.enum(FORGE_KINDS).exactOptional(),
   host: z.string().min(1).exactOptional(),
   currentUser: userSchema.exactOptional(),

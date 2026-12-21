@@ -13,6 +13,7 @@ import { capacityWarning, type CapacityHistory } from './reports.js';
 import {
   describeRepo,
   errorMessage,
+  forgeErrorContext,
   refusal,
   repoKey,
   sameRepo,
@@ -110,8 +111,6 @@ export type SelectionViolation =
       readonly message: string;
     }
   | { readonly code: 'planned-required'; readonly message: string };
-
-export type SelectionViolationCode = SelectionViolation['code'];
 
 /** What KanbAI read about a selected task. */
 export interface SelectedTask {
@@ -260,9 +259,7 @@ export class SprintStartIncompleteError extends ForgeError {
       `Sprint ${String(sprint)} was only partly started: ${describeRepo(failedRepo)} failed (${reason}). ` +
         `Done so far: ${done.length === 0 ? 'nothing' : done.join('; ')}. ` +
         `Nothing was rolled back. Start again with the same selection and resume ${String(sprint)} to finish.`,
-      cause instanceof ForgeError
-        ? { forge: cause.forge, host: cause.host, status: cause.status, cause }
-        : { forge: failedRepo.forge, host: failedRepo.host, status: null, cause },
+      forgeErrorContext(cause, failedRepo),
     );
     this.sprint = sprint;
     this.progress = progress;
@@ -789,7 +786,7 @@ function selectionViolations(
         message: 'Planned story points are required for this type.',
       });
     }
-  } else if (!isFiniteNumber(plannedSp) || !canFormatStoryPoints(plannedSp)) {
+  } else if (!canFormatStoryPoints(plannedSp)) {
     violations.push({
       code: 'planned-invalid',
       message: `Planned story points "${String(plannedSp)}" are not a valid number.`,

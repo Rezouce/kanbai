@@ -16,7 +16,14 @@ import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { taskFilterShape, taskFilters } from './backlog.js';
-import { filterRepos, followedRepo, orNone, positiveNumberParam, repoHostPath } from './shared.js';
+import {
+  filterRepos,
+  followedRepo,
+  optionalBooleanFlag,
+  orNone,
+  positiveNumberParam,
+  repoHostPath,
+} from './shared.js';
 import { createBody, createRequest } from './tasks.js';
 
 /** A sprint in a URL: its number, a positive integer. */
@@ -59,7 +66,7 @@ const closeBody = z.strictObject({
 const activeQuery = z.strictObject(taskFilterShape);
 
 /** `?totals=true` adds the story points totals of each sprint, read from its meeting report. */
-const listQuery = z.strictObject({ totals: z.enum(['true', 'false']).optional() });
+const listQuery = z.strictObject({ totals: optionalBooleanFlag });
 
 /** An empty `type` or `assignee` stands for "none": `?assignee=` keeps the unassigned tasks. */
 const reportQuery = z.strictObject({
@@ -107,7 +114,7 @@ export function sprintRoutes(services: Services) {
   return new Hono()
     .get('/', validate('query', listQuery), async (c) => {
       let read: SprintsWithTotalsResult;
-      if (c.req.valid('query').totals === 'true') {
+      if (c.req.valid('query').totals) {
         read = await sprints.listSprintsWithTotals();
       } else {
         const list = await sprints.listSprints();

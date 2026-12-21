@@ -7,7 +7,6 @@ import type {
 } from '@kanbai/core';
 import { byCreation } from '../forge-http.js';
 import type {
-  GitLabGqlIssue,
   GitLabGqlMilestone,
   GitLabGqlNote,
   GitLabGqlProject,
@@ -87,10 +86,6 @@ export function commentOf(number: number, note: GitLabNote): ForgeComment {
     updatedAt: note.updated_at,
   };
 }
-
-/** Whether the bundle has every label and assignee of an issue. */
-export const gqlIssueComplete = (issue: GitLabGqlIssue): boolean =>
-  !issue.labels.pageInfo.hasNextPage && !issue.assignees.pageInfo.hasNextPage;
 
 export function gqlComments(number: number, notes: readonly GitLabGqlNote[]): ForgeComment[] {
   return notes

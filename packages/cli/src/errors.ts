@@ -41,7 +41,7 @@ export class CliError extends Error {
   }
 }
 
-export interface CliFailure {
+interface CliFailure {
   readonly exitCode: ExitCode;
   readonly output: CliErrorOutput;
 }

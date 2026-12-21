@@ -375,10 +375,9 @@ describe('kanbai poker', () => {
   });
 
   it('waits until a task needs the card, then prints it like poker task', async () => {
-    const { json, room, fetchMock, sit } = await setup();
+    const { json, room, app, fetchMock, sit } = await setup();
     await sit('--name', 'Claude', '--ai');
     let asks = 0;
-    const app = createPokerApp({ room, kanbai, hostKey: HOST_KEY });
     fetchMock.mockImplementation((input, init) => {
       if (urlOf(input).endsWith('/api/state') && ++asks === 3) room.startTask(TASK);
       return Promise.resolve(app.request(input, init));

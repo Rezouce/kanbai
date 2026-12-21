@@ -206,12 +206,7 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
       return toSummary(body.task);
     },
     async editContent(task, edit) {
-      await write('PATCH', taskPath(task), {
-        ...(edit.title === undefined ? {} : { title: edit.title }),
-        ...(edit.description === undefined ? {} : { description: edit.description }),
-        ...(edit.definitionOfDone === undefined ? {} : { definitionOfDone: edit.definitionOfDone }),
-        base: edit.base,
-      });
+      await write('PATCH', taskPath(task), edit);
     },
     async setType(task, type) {
       await write('PUT', taskPath(task, '/type'), { type });
@@ -245,10 +240,7 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     },
     async previewSprint(tasks, resume) {
       const body = sprintPreviewSchema.parse(
-        await write('POST', '/api/sprints/preview', {
-          selections: tasks.map(selection),
-          ...(resume === undefined ? {} : { resume }),
-        }),
+        await write('POST', '/api/sprints/preview', { selections: tasks.map(selection), resume }),
       );
       return {
         sprint: body.sprint,
@@ -270,7 +262,7 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
         await write('POST', '/api/sprints', {
           selections: tasks.map(selection),
           confirmations,
-          ...(resume === undefined ? {} : { resume }),
+          resume,
         }),
       );
     },

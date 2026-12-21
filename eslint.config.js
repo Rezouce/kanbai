@@ -56,6 +56,7 @@ export default defineConfig(
     rules: {
       '@typescript-eslint/no-unsafe-type-assertion': 'error',
       'no-restricted-syntax': ['error', AS_UNKNOWN_AS],
+      'no-duplicate-imports': ['error', { includeExports: true, allowSeparateTypeImports: true }],
     },
   },
   {

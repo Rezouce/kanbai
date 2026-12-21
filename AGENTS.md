@@ -109,10 +109,14 @@ The first time: `pnpm --filter @kanbai/e2e exec playwright install chromium`.
 
 ## Rules and what enforces them
 
+`pnpm lint` and `pnpm test` fail when one of these rules is broken. Fix the code, not the check.
+
 | Rule                                                                                                                       | Enforced by                                                                   |
 | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | No `x as unknown as T`, no unsafe type assertion outside tests                                                             | ESLint (`no-restricted-syntax`, `no-unsafe-type-assertion`)                   |
 | No source file copied across packages                                                                                      | `scripts/check-duplicate-sources.js` in `pnpm lint`                           |
+| One import statement per module (type-only imports may stay separate)                                                      | `no-duplicate-imports` in `eslint.config.js`                                  |
+| The public exports of `@kanbai/forges` change only on purpose                                                              | `packages/forges/src/index.test.ts`                                           |
 | `web` and `poker-web` import only what the dependency direction allows                                                     | ESLint `no-restricted-imports` in `eslint.config.js`                          |
 | The room's messages are read with the zod schemas of `@kanbai/poker-server/protocol` (`roomSnapshotSchema`, …), not copies | `satisfies z.ZodType<…>` on each schema; the web and the CLI import them      |
 | Tests build a `RoomSnapshot` or `PlayerView` with `testSnapshot()` / `testPlayer()` (`packages/poker-web/src/testRoom.ts`) | ESLint `no-restricted-syntax` on `*.test.ts`: no whole literal of these types |

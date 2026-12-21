@@ -88,7 +88,8 @@ function assignee(row: MeetingReportRow): string {
 /** The unreadable issues first, then the unassigned tasks, then the logins. */
 function assigneeSortKey(row: MeetingReportRow): string {
   if (row.webUrl === null) return '0';
-  return row.assignee === null ? '1' : `2${row.assignee}`;
+  // The space keeps the rank apart from a login that starts with a digit (numeric compare).
+  return row.assignee === null ? '1' : `2 ${row.assignee}`;
 }
 
 function statusAtEnd(row: MeetingReportRow): string {

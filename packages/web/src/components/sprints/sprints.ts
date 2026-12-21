@@ -75,7 +75,8 @@ export function assigneeLabel(row: Pick<ReportRow, 'assignee' | 'webUrl'>): stri
  */
 export function assigneeSortKey(row: Pick<ReportRow, 'assignee' | 'webUrl'>): string {
   if (row.webUrl === null) return '0';
-  return row.assignee === null ? '1' : `2${row.assignee}`;
+  // The space keeps the rank apart from a login that starts with a digit (numeric compare).
+  return row.assignee === null ? '1' : `2 ${row.assignee}`;
 }
 
 export function statusTone(status: SprintTaskStatus | null): PillTone {

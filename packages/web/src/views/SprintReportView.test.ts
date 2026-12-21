@@ -222,6 +222,7 @@ describe('SprintReportView', () => {
             closedRow({ number: 2, assignee: null }),
             closedRow({ number: 3, assignee: 'alice' }),
             closedRow({ number: 4, assignee: null, webUrl: null }),
+            closedRow({ number: 5, assignee: '42bot' }),
           ]),
         ),
     });
@@ -230,10 +231,10 @@ describe('SprintReportView', () => {
       wrapper.findAll('[data-testid="report-column"]')[4]?.attributes('aria-sort');
 
     await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
-    expect(assignees()).toEqual(['-', 'Unassigned', 'alice', 'carol']);
+    expect(assignees()).toEqual(['-', 'Unassigned', '42bot', 'alice', 'carol']);
     expect(header()).toBe('ascending');
     await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
-    expect(assignees()).toEqual(['carol', 'alice', 'Unassigned', '-']);
+    expect(assignees()).toEqual(['carol', 'alice', '42bot', 'Unassigned', '-']);
     expect(header()).toBe('descending');
   });
 

@@ -621,8 +621,9 @@ followed (409 `not-followed`). `Sprint` is:
 ```
 
 `state` is `active` (every milestone open), `closed` or `mixed`. Sprint warnings: `multiple-open`
-(several numbers have open milestones; the highest is the active one) and `mixed-state` (the
-milestones of one sprint disagree).
+(several numbers have open milestones; the highest is the active one), `mixed-state` (the
+milestones of one sprint disagree) and `team-not-set` (no team is configured and the followed
+repositories have only sprints of teams, listed in `teams`).
 
 ### `GET /api/sprints`
 

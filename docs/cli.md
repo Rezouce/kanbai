@@ -286,7 +286,8 @@ Posts the `KanbAI · Blocked` comment and adds `blocked` / removes `blocked` and
 ### `kanbai sprint list`
 
 `SprintListOutput`: `{ sprints: Sprint[]; warnings: SprintWarning[]; repoWarnings: RepoWarning[] }`,
-highest number first. Only the sprints of the user's team (see `kanbai team`) are listed. A sprint
+highest number first. Only the sprints of the user's team (see `kanbai team`) are listed; without a
+team, when the repositories have only sprints of teams, a `team-not-set` warning names them. A sprint
 is `active`, `closed` or `mixed` (some milestones open, some closed), with its `team`, its `name`
 (the milestone title: `Sprint 12 · api`, `Sprint 12` without team), its repositories and dates.
 

@@ -33,6 +33,11 @@ const active = computed(
 );
 const repoWarnings = computed(() => body.value?.repoWarnings ?? []);
 const sprintWarnings = computed(() => body.value?.warnings ?? []);
+const sprintWarningsTitle = computed(() =>
+  sprintWarnings.value.every((warning) => warning.code === 'team-not-set')
+    ? ''
+    : 'The sprint milestones disagree.',
+);
 
 async function load(): Promise<void> {
   const read = await listApi.call((api) => api.api.sprints.$get({ query: { totals: 'true' } }));
@@ -51,7 +56,7 @@ onMounted(() => void load());
     </div>
 
     <WarningList
-      title="The sprint milestones disagree."
+      :title="sprintWarningsTitle"
       :warnings="sprintWarnings"
       data-testid="sprint-warnings"
     />

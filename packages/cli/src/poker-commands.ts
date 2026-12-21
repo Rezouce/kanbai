@@ -147,14 +147,14 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     }
   }
 
-  async function requireSeat(client: PokerClient, url: string, token: string | null) {
+  async function requireSeat(client: PokerClient, token: string | null) {
     if (token === null) {
       refuse({
         ok: false,
         code: 'not-seated',
         message:
           'Give your seat with --token <token> or KANBAI_POKER_TOKEN: kanbai poker join --name <name> (--ai for an agent) prints it.',
-        details: { url },
+        details: { url: client.url },
       });
     }
     return asSeat(client, async (): Promise<Seat> => ({ ...(await client.seat(token)), token }));
@@ -225,7 +225,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     ),
   ).action(async (options: UrlOption) => {
     const { client, token, flags } = open(options);
-    const output = await taskOutput(client, await requireSeat(client, client.url, token), flags);
+    const output = await taskOutput(client, await requireSeat(client, token), flags);
     emit(options, output, formatTask(output));
   });
 
@@ -289,7 +289,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     ),
   ).action(async (options: UrlOption & { timeout: number }) => {
     const { url, client, token, flags } = open(options);
-    const seat = await requireSeat(client, url, token);
+    const seat = await requireSeat(client, token);
     const deadline = now() + options.timeout * 1000;
     for (;;) {
       await asSeat(client, () => client.seat(seat.token));
@@ -335,7 +335,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
   ).action(async (card: string, options: UrlOption & { reason?: string; round?: number }) => {
     const { url, client, token } = open(options);
     const played = deckCard(card);
-    const seat = await requireSeat(client, url, token);
+    const seat = await requireSeat(client, token);
     if (seat.ai) {
       const problem = reasonProblem(options.reason ?? '');
       if (problem !== null) throw new UsageError('invalid-reason', problem);

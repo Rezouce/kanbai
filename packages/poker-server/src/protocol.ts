@@ -123,7 +123,7 @@ export function reasonProblem(reason: string): string | null {
   if (text.length > MAX_REASON_LENGTH) {
     return `Keep the explanation to ${String(MAX_REASON_LENGTH)} characters at most (it has ${String(text.length)}).`;
   }
-  const sentences = splitSentences(text);
+  const sentences = text.split(/(?<=[.!?\u2026])\s+/);
   if (sentences.length > MAX_REASON_SENTENCES) {
     const ends = sentences.map((sentence) => `"${sentenceEnd(sentence)}"`).join(', ');
     return (
@@ -137,11 +137,6 @@ export function reasonProblem(reason: string): string | null {
 /** The explanation as stored: whitespace runs, line breaks included, become one space. */
 export function normalizeReason(reason: string): string {
   return reason.replace(/\s+/g, ' ').trim();
-}
-
-/** The sentences of a normalized explanation: each ends at `.`, `!`, `?` or `…` and a space. */
-function splitSentences(text: string): string[] {
-  return text.split(/(?<=[.!?\u2026])\s+/).filter((sentence) => sentence !== '');
 }
 
 /** The last words of a sentence, enough to see where it was cut. */

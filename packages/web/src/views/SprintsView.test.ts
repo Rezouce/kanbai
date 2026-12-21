@@ -321,6 +321,25 @@ describe('SprintsView, Copy for Confluence', () => {
     expect(status(wrapper, 2)).toBe('GitHub cannot be reached.');
   });
 
+  it('keeps the failure message of a row when another row copies afterwards', async () => {
+    stubClipboard();
+    const { wrapper } = await mountView({
+      'GET /api/sprints': sprints,
+      'GET /api/sprints/3/report/confluence': () =>
+        Response.json(
+          { error: { code: 'unreachable', message: 'GitHub cannot be reached.', details: {} } },
+          { status: 502 },
+        ),
+      ...confluence(2),
+    });
+
+    await copyRow(wrapper, 3);
+    await copyRow(wrapper, 2);
+
+    expect(status(wrapper, 3)).toBe('GitHub cannot be reached.');
+    expect(status(wrapper, 2)).toBe('Copied: paste it in a Confluence page.');
+  });
+
   it('says Copied on the row whose copy ended last, when an earlier copy answers late', async () => {
     const { written } = stubClipboard();
     let answer3: () => void = () => undefined;

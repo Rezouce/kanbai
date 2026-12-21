@@ -50,11 +50,12 @@ watch(
     status.value = 'idle';
   },
 );
-// Another button copied since: this one's message no longer tells what the clipboard holds.
+// Another button copied since: "Copied" no longer tells what the clipboard holds. A failure still
+// tells why this copy did not happen, so it stays.
 watch(
   () => props.current,
   (current) => {
-    if (!current) status.value = 'idle';
+    if (!current && status.value === 'copied') status.value = 'idle';
   },
 );
 

@@ -85,6 +85,12 @@ function assignee(row: MeetingReportRow): string {
   return row.webUrl === null ? '-' : (row.assignee ?? 'Unassigned');
 }
 
+/** The unreadable issues first, then the unassigned tasks, then the logins. */
+function assigneeSortKey(row: MeetingReportRow): string {
+  if (row.webUrl === null) return '0';
+  return row.assignee === null ? '1' : `2${row.assignee}`;
+}
+
 function statusAtEnd(row: MeetingReportRow): string {
   return row.statusAtEnd === null ? '-' : statusDisplayName(row.statusAtEnd);
 }
@@ -136,7 +142,7 @@ function sortRows(
     issue: (row: MeetingReportRow) => row.ref.number,
     title: (row: MeetingReportRow) => row.title,
     type: (row: MeetingReportRow) => row.type ?? '',
-    assignee,
+    assignee: assigneeSortKey,
     statusAtEnd,
     expectedStatus: expected,
     comments: (row: MeetingReportRow) => row.comments.length,

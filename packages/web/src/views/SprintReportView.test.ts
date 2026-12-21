@@ -213,7 +213,7 @@ describe('SprintReportView', () => {
     expect(cells(wrapper).map((row) => row[4])).toEqual(['-']);
   });
 
-  it('sorts the rows on the assignee as shown, an unreadable issue first, and in reverse', async () => {
+  it('sorts the rows on the assignee: an unreadable issue, then unassigned tasks, then logins', async () => {
     const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () =>
         Response.json(
@@ -230,10 +230,10 @@ describe('SprintReportView', () => {
       wrapper.findAll('[data-testid="report-column"]')[4]?.attributes('aria-sort');
 
     await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
-    expect(assignees()).toEqual(['-', 'alice', 'carol', 'Unassigned']);
+    expect(assignees()).toEqual(['-', 'Unassigned', 'alice', 'carol']);
     expect(header()).toBe('ascending');
     await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
-    expect(assignees()).toEqual(['Unassigned', 'carol', 'alice', '-']);
+    expect(assignees()).toEqual(['carol', 'alice', 'Unassigned', '-']);
     expect(header()).toBe('descending');
   });
 

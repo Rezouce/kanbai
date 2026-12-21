@@ -7,6 +7,7 @@ import {
   COMMENT_KINDS,
   SPRINT_STATES,
   assigneeLabel,
+  assigneeSortKey,
   repoNamer,
   rowKey,
   sprintDates,
@@ -70,7 +71,7 @@ const COLUMNS: readonly {
   { label: 'Issue', sortValue: (row) => row.ref.number, exportColumn: 'issue' },
   { label: 'Title', sortValue: (row) => row.title, exportColumn: 'title' },
   { label: 'Type', sortValue: (row) => row.type ?? '', exportColumn: 'type' },
-  { label: 'Assignee', sortValue: assigneeLabel, exportColumn: 'assignee' },
+  { label: 'Assignee', sortValue: assigneeSortKey, exportColumn: 'assignee' },
   {
     label: 'Status at end',
     sortValue: (row) => statusLabel(row.statusAtEnd),
@@ -238,10 +239,9 @@ const sortedRows = computed(() => {
               <template v-else>-</template>
             </td>
             <td class="px-2 py-2 whitespace-nowrap" data-testid="report-assignee">
-              <span
-                :class="row.assignee === null && row.webUrl !== null ? 'text-text-muted' : ''"
-                >{{ assigneeLabel(row) }}</span
-              >
+              <span :class="row.assignee === null ? 'text-text-muted' : ''">{{
+                assigneeLabel(row)
+              }}</span>
             </td>
             <td class="px-2 py-2 whitespace-nowrap" data-testid="report-end">
               <AppPill v-if="row.statusAtEnd !== null" :tone="statusTone(row.statusAtEnd)">{{

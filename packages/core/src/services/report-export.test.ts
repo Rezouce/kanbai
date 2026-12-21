@@ -165,7 +165,7 @@ describe('formatReportForConfluence', () => {
     ).toEqual(['#10', '#100', '#9']);
   });
 
-  it('sorts on the assignee as written, an unreadable issue first, and in reverse', () => {
+  it('sorts on the assignee: an unreadable issue, then unassigned tasks, then logins', () => {
     const rows = [
       row({ ref: { repo: api, number: 1 }, webUrl: 'https://x/1', assignee: 'carol' }),
       row({ ref: { repo: api, number: 2 }, webUrl: 'https://x/2' }),
@@ -177,8 +177,8 @@ describe('formatReportForConfluence', () => {
         .slice(1)
         .map((cols) => cols[4]);
 
-    expect(assignees(false)).toEqual(['-', 'alice', 'carol', 'Unassigned']);
-    expect(assignees(true)).toEqual(['Unassigned', 'carol', 'alice', '-']);
+    expect(assignees(false)).toEqual(['-', 'Unassigned', 'alice', 'carol']);
+    expect(assignees(true)).toEqual(['carol', 'alice', 'Unassigned', '-']);
   });
 
   it('writes `-` as the assignee of an issue that could not be read', () => {

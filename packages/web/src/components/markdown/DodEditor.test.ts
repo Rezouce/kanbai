@@ -5,11 +5,10 @@ import type { DodCriterion } from '../../markdown/dod.js';
 import DodEditor from './DodEditor.vue';
 
 /** Mounts the editor bound to a value, as a parent using `v-model` would. */
-function mountDod(initial: DodCriterion[], checkable = false) {
+function mountDod(initial: DodCriterion[]) {
   const state = { value: initial };
   const wrapper: VueWrapper = mount(DodEditor, {
     props: {
-      checkable,
       modelValue: initial,
       'onUpdate:modelValue': (next: DodCriterion[]) => {
         state.value = next;
@@ -74,7 +73,7 @@ describe('DodEditor', () => {
   });
 
   it('reorders criteria, keeping their checked state', async () => {
-    const { wrapper, state } = mountDod(criteria(['A', false], ['B', true], ['C', false]), true);
+    const { wrapper, state } = mountDod(criteria(['A', false], ['B', true], ['C', false]));
 
     await button(wrapper, 'dod-up', 1).trigger('click');
     expect(state.value).toEqual(criteria(['B', true], ['A', false], ['C', false]));
@@ -82,11 +81,7 @@ describe('DodEditor', () => {
     await button(wrapper, 'dod-down', 1).trigger('click');
     expect(state.value).toEqual(criteria(['B', true], ['C', false], ['A', false]));
     expect(texts(wrapper)).toEqual(['B', 'C', 'A']);
-    expect(
-      wrapper
-        .findAll<HTMLInputElement>('[data-testid="dod-checked"]')
-        .map((box) => box.element.checked),
-    ).toEqual([true, false, false]);
+
     wrapper.unmount();
   });
 
@@ -100,7 +95,7 @@ describe('DodEditor', () => {
   });
 
   it('edits the text without changing the checked state', async () => {
-    const { wrapper, state } = mountDod(criteria(['Tested', true]), true);
+    const { wrapper, state } = mountDod(criteria(['Tested', true]));
 
     await wrapper.get('[data-testid="dod-text"]').setValue('Tested on both forges');
 
@@ -108,26 +103,22 @@ describe('DodEditor', () => {
     wrapper.unmount();
   });
 
-  it('ticks a criterion when checkable, and hides checkboxes otherwise', async () => {
-    const editing = mountDod(criteria(['A', false]), true);
-    await editing.wrapper.get('[data-testid="dod-checked"]').setValue(true);
-    expect(editing.state.value).toEqual(criteria(['A', true]));
-    editing.wrapper.unmount();
+  it('shows no checkbox, even for a checked criterion', () => {
+    const { wrapper } = mountDod(criteria(['A', true], ['B', false]));
 
-    const creating = mountDod(criteria(['A', false]));
-    expect(creating.wrapper.find('[data-testid="dod-checked"]').exists()).toBe(false);
-    creating.wrapper.unmount();
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+    wrapper.unmount();
   });
 
   it('edits the criteria as raw Markdown, and back as a list', async () => {
-    const { wrapper, state } = mountDod(criteria(['A', true], ['B', false]), true);
+    const { wrapper, state } = mountDod(criteria(['A', true], ['B', false]));
 
     await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
     const raw = wrapper.get<HTMLTextAreaElement>('[data-testid="markdown-input"]');
-    expect(raw.element.value).toBe('- [x] A\n- [ ] B');
+    expect(raw.element.value).toBe('- A\n- B');
 
-    await raw.setValue('- [x] A\n- [ ] B\n* [X] C\nD\n\n- [ ]  ');
-    expect(state.value).toEqual(criteria(['A', true], ['B', false], ['C', true], ['D', false]));
+    await raw.setValue('- A\n- B\n* [X] C\nD\n\n- [ ]  ');
+    expect(state.value).toEqual(criteria(['A', true], ['B', false], ['C', false], ['D', false]));
 
     await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
     expect(texts(wrapper)).toEqual(['A', 'B', 'C', 'D']);
@@ -171,25 +162,115 @@ describe('DodEditor', () => {
     wrapper.unmount();
   });
 
-  it('writes a plain list, without checkboxes, as Markdown for a new task', async () => {
-    const { wrapper, state } = mountDod(criteria(['A', false], ['B', false]));
-    await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
-    const raw = wrapper.get<HTMLTextAreaElement>('[data-testid="markdown-input"]');
-    expect(raw.element.value).toBe('- A\n- B');
-    await raw.setValue('- A\n- C');
-    expect(state.value).toEqual(criteria(['A', false], ['C', false]));
-    wrapper.unmount();
+  describe('keeps checked criteria checked while editing as Markdown', () => {
+    async function editCheckedAC(...steps: string[]) {
+      const { wrapper, state } = mountDod(criteria(['A', true], ['B', false], ['C', true]));
+      await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
+      for (const step of steps) {
+        await wrapper.get('[data-testid="markdown-input"]').setValue(step);
+      }
+      wrapper.unmount();
+      return state.value;
+    }
+
+    it.each<[string, string[], [string, boolean][]]>([
+      [
+        'a text edited',
+        ['- A2\n- B\n- C', '- A2\n- B2\n- C'],
+        [
+          ['A2', true],
+          ['B2', false],
+          ['C', true],
+        ],
+      ],
+      [
+        'a text emptied then typed again',
+        ['- \n- B\n- C', '- N\n- B\n- C', '- New\n- B\n- C'],
+        [
+          ['New', true],
+          ['B', false],
+          ['C', true],
+        ],
+      ],
+      [
+        'a line added before and one removed',
+        ['\n- A\n- B\n- C', '- N\n- A\n- B\n- C', '- N\n- A\n- C'],
+        [
+          ['N', false],
+          ['A', true],
+          ['C', true],
+        ],
+      ],
+      [
+        'a line split in two',
+        ['- A one two\n- B\n- C', '- A one\n- two\n- B\n- C'],
+        [
+          ['A one', true],
+          ['two', false],
+          ['B', false],
+          ['C', true],
+        ],
+      ],
+      [
+        'a line cut then pasted on a new line',
+        ['- B\n- C', '- B\n- C\n', '- B\n- C\n- A'],
+        [
+          ['B', false],
+          ['C', true],
+          ['A', true],
+        ],
+      ],
+      [
+        'everything deleted, then the deletion undone',
+        ['', '- A\n- B\n- C'],
+        [
+          ['A', true],
+          ['B', false],
+          ['C', true],
+        ],
+      ],
+      [
+        'the lines pasted over in another order',
+        ['- C\n- B\n- A'],
+        [
+          ['C', true],
+          ['B', false],
+          ['A', true],
+        ],
+      ],
+      [
+        'a new criterion whose text starts like a checked one',
+        ['- A\n- B\n- C\n', '- A\n- B\n- C\n- A', '- A\n- B\n- C\n- All'],
+        [
+          ['A', true],
+          ['B', false],
+          ['C', true],
+          ['All', false],
+        ],
+      ],
+    ])('%s', async (_, steps, expected) => {
+      expect(await editCheckedAC(...steps)).toEqual(criteria(...expected));
+    });
+
+    it('two criteria with the same text, one of them edited', async () => {
+      const { wrapper, state } = mountDod(criteria(['A', true], ['A', false]));
+      await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
+      await wrapper.get('[data-testid="markdown-input"]').setValue('- A2\n- A');
+
+      expect(state.value).toEqual(criteria(['A2', true], ['A', false]));
+      wrapper.unmount();
+    });
   });
 
   it('follows a value replaced by the parent while editing as Markdown', async () => {
-    const { wrapper, state } = mountDod(criteria(['A', false]), true);
+    const { wrapper, state } = mountDod(criteria(['A', false]));
     await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
 
     await wrapper.setProps({ modelValue: criteria(['X', true]) });
     const raw = wrapper.get<HTMLTextAreaElement>('[data-testid="markdown-input"]');
-    expect(raw.element.value).toBe('- [x] X');
+    expect(raw.element.value).toBe('- X');
 
-    await raw.setValue('- [x] X\n- [ ] Y');
+    await raw.setValue('- X\n- Y');
     expect(state.value).toEqual(criteria(['X', true], ['Y', false]));
     wrapper.unmount();
   });

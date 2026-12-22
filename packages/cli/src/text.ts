@@ -134,7 +134,7 @@ function flags(item: BacklogItem): string {
   return list.length === 0 ? '-' : list.join(',');
 }
 
-/** Title, status, labels, description, Definition of Done as a checklist, comments. */
+/** Title, status, labels, description, Definition of Done as a list, comments. */
 export function formatTask(task: TaskDetail): string {
   const lines: string[] = [];
   lines.push(`${task.ref} · ${task.title}`, task.url, '');
@@ -178,7 +178,7 @@ export function formatTask(task: TaskDetail): string {
   lines.push('', '## Definition of Done', '');
   if (task.definitionOfDone.criteria.length > 0) {
     for (const criterion of task.definitionOfDone.criteria) {
-      lines.push(`- [${criterion.checked ? 'x' : ' '}] ${criterion.text}`);
+      lines.push(`- ${criterion.text}`);
     }
   } else {
     lines.push(task.definitionOfDone.text ?? '- (missing)');

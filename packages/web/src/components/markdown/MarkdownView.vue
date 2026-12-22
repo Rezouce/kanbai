@@ -6,7 +6,8 @@ import { renderMarkdown } from '../../markdown/render.js';
 /**
  * Markdown from the forge (description, comment), rendered and sanitized. `baseUrl` is the web URL
  * of the issue it comes from, against which relative links and images are resolved; `uploadsUrl`
- * where the browser opens the GitLab uploads it links as `/uploads/…` (see `renderMarkdown`).
+ * where the browser opens the GitLab uploads it links as `/uploads/…`; `hideCheckboxes` shows task
+ * lists as plain lists (see `renderMarkdown`).
  */
 const props = withDefaults(
   defineProps<{
@@ -14,6 +15,7 @@ const props = withDefaults(
     emptyText?: string;
     baseUrl?: string | undefined;
     uploadsUrl?: string | undefined;
+    hideCheckboxes?: boolean;
   }>(),
   { emptyText: 'Nothing to show.', baseUrl: undefined, uploadsUrl: undefined },
 );
@@ -22,7 +24,11 @@ const blank = computed(() => isBlank(props.source));
 const html = computed(() =>
   blank.value
     ? ''
-    : renderMarkdown(props.source, { baseUrl: props.baseUrl, uploadsUrl: props.uploadsUrl }),
+    : renderMarkdown(props.source, {
+        baseUrl: props.baseUrl,
+        uploadsUrl: props.uploadsUrl,
+        hideCheckboxes: props.hideCheckboxes,
+      }),
 );
 </script>
 

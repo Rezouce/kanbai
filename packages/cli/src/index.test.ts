@@ -613,7 +613,7 @@ describe('kanbai get', () => {
     expect(text.stdout).toContain('Milestone: Sprint 3');
     expect(text.stdout).toContain('## Description\n\nUsers get locked out.');
     expect(text.stdout).toContain(
-      '## Definition of Done\n\n- [ ] Rate limit applied\n- [x] Test written',
+      '## Definition of Done\n\n- Rate limit applied\n- Test written\n',
     );
     expect(text.stdout).toContain('## Comments (1)\n\n@bob on 2026-11-02:\nSeen on staging too.');
   });

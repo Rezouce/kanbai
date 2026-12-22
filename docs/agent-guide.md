@@ -38,8 +38,9 @@ front only when the CLI answers `ambiguous-repo`.
    ```
 
    `task.description` says what to do. `task.definitionOfDone.criteria` lists the criteria, each
-   `{ text, checked }`: the task is done when every criterion is met. Read `task.comments` too (decisions,
-   answers to questions) and `task.anomalies`: a task with anomalies needs a human first.
+   `{ text, checked }`: the task is done when every criterion is met, whatever `checked` says. Read
+   `task.comments` too (decisions, answers to questions) and `task.anomalies`: a task with
+   anomalies needs a human first.
 
 3. **Start it.**
 
@@ -57,13 +58,8 @@ front only when the CLI answers `ambiguous-repo`.
 
 4. **Work.** Make the change on a branch of the repository, with its tests.
 
-5. **Tick the criteria as you verify them.** There is no KanbAI command for it: edit the issue
-   body on the forge and change `- [ ]` to `- [x]` for each criterion you verified, nothing else.
-   For example with `gh issue view 12 --repo acme/api --json body`, then
-   `gh issue edit 12 --repo acme/api --body-file <file>` (GitLab:
-   `glab issue update 12 --repo group/web --description …`), or tick the box in the forge UI.
-   Keep the `<!-- kanbai:task v1 -->` marker, the `## Description` and `## Definition of Done`
-   headings and every criterion's text as they are.
+5. **Verify every criterion** of the Definition of Done, one by one. Say in your report which ones
+   are not met, and why. Do not tick them on the forge: KanbAI does not use the checkboxes.
 
 6. **Report progress.**
 
@@ -154,7 +150,7 @@ kanbai backlog --type bugfix --priority high,critical --no-blocked --json
   (`kanbai sprint queue`) only when you were asked to.
 - Do not close the issue by hand, nor change its status on the forge (a Done or Won't do status
   closes it too), and do not reopen a Done task: open a new one.
-- Do not edit the Definition of Done to make a task look done: tick criteria only once verified.
-  If a criterion is wrong, say so in a comment.
+- Do not edit the Definition of Done to make a task look done. If a criterion is wrong, say so in
+  a comment.
 - Do not use `--take-over` or `--keep-assignee` unless you were asked to.
 - Do not parse the text output: it is for humans and may change. Use `--json`.

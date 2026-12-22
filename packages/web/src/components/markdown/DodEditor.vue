@@ -1,20 +1,22 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import { formatDod, parseDod, sameCriteria, type DodCriterion } from '../../markdown/dod.js';
+import {
+  editDodLines,
+  formatDod,
+  nonBlank,
+  sameCriteria,
+  type DodCriterion,
+} from '../../markdown/dod.js';
 import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import MarkdownEditor from './MarkdownEditor.vue';
 
 /**
- * Edits the criteria of a Definition of Done: add, remove, reorder, edit their text. The checked
- * state of a criterion is kept through every change. With `checkable` (editing a task), each
- * criterion shows its checkbox and can be ticked; without it (creating one), checkboxes are
- * hidden. "Edit as Markdown" switches to a `- [ ] text` task list in a `MarkdownEditor`, read back
- * into criteria as it is typed. Map the value with `dodForCreation` or `dodForEdit` for the API.
+ * Edits the criteria of a Definition of Done: add, remove, reorder, edit their text. A criterion
+ * checked on the forge stays checked through every change, but nothing shows it. "Edit as Markdown"
+ * switches to a plain `- text` list in a `MarkdownEditor`, read back into criteria as it is typed.
+ * Map the value with `dodEntries` for the API.
  */
-const props = withDefaults(defineProps<{ checkable?: boolean }>(), {
-  checkable: false,
-});
 const model = defineModel<DodCriterion[]>({ required: true });
 
 const LABEL = 'Definition of Done';
@@ -32,13 +34,16 @@ const toRow = (criterion: DodCriterion): Row => ({ id: nextId++, ...criterion })
 const rows = ref<Row[]>(model.value.map(toRow));
 const raw = ref(false);
 const rawText = ref('');
+/** The lines of `rawText` with their checked state, which the text does not show. */
+let rawLines: DodCriterion[] = [];
+const checkedTexts = new Set<string>();
 const list = ref<HTMLElement | null>(null);
 
 watch(model, (criteria) => {
   if (sameCriteria(criteria, rows.value)) return;
   rows.value = criteria.map(toRow);
   // Otherwise the next keystroke in the textarea would write the old criteria back.
-  if (raw.value) rawText.value = formatDod(rows.value, props.checkable);
+  if (raw.value) writeRaw();
 });
 
 function emitRows(): void {
@@ -100,20 +105,27 @@ function setText(row: Row, event: Event): void {
   emitRows();
 }
 
-function setChecked(row: Row, event: Event): void {
-  row.checked = (event.target as HTMLInputElement).checked;
-  emitRows();
+function writeRaw(): void {
+  rawText.value = formatDod(rows.value);
+  checkedTexts.clear();
+  setRawLines(rows.value.map(({ text, checked }) => ({ text: text.trim(), checked })));
+}
+
+function setRawLines(lines: DodCriterion[]): void {
+  rawLines = lines;
+  for (const { text, checked } of lines) if (checked) checkedTexts.add(text);
 }
 
 function toggleRaw(): void {
-  if (!raw.value) rawText.value = formatDod(rows.value, props.checkable);
+  if (!raw.value) writeRaw();
   raw.value = !raw.value;
 }
 
 /** Reads the criteria back on every keystroke, so the value is always up to date. */
 function onRawInput(text: string): void {
   rawText.value = text;
-  rows.value = parseDod(text).map(toRow);
+  setRawLines(editDodLines(text, rawLines, checkedTexts));
+  rows.value = nonBlank(rawLines).map(toRow);
   emitRows();
 }
 
@@ -139,7 +151,7 @@ const ariaText = (index: number) => `${LABEL}: criterion ${index + 1}`;
       v-if="raw"
       :model-value="rawText"
       :label="LABEL"
-      :placeholder="checkable ? '- [ ] A verifiable criterion' : '- A verifiable criterion'"
+      placeholder="- A verifiable criterion"
       @update:model-value="onRawInput"
     />
 
@@ -151,15 +163,6 @@ const ariaText = (index: number) => `${LABEL}: criterion ${index + 1}`;
           class="flex items-center gap-1.5"
           data-testid="dod-row"
         >
-          <input
-            v-if="checkable"
-            type="checkbox"
-            class="size-4 flex-none accent-accent"
-            :checked="row.checked"
-            :aria-label="`${ariaText(index)} done`"
-            data-testid="dod-checked"
-            @change="setChecked(row, $event)"
-          />
           <input
             type="text"
             class="min-h-8 min-w-0 flex-1 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] text-text placeholder:text-text-muted"

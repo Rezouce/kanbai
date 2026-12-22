@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dodForCreation, dodForEdit, formatDod, isChecklist, parseDod } from './dod.js';
+import { dodEntries, formatDod, isChecklist, parseDod } from './dod.js';
 
 describe('Definition of Done helpers', () => {
   const criteria = [
@@ -9,28 +9,19 @@ describe('Definition of Done helpers', () => {
     { text: 'Two\nlines', checked: false },
   ];
 
-  it('writes every criterion of a new task as an unchecked checkbox, blank ones left out', () => {
-    expect(dodForCreation(criteria)).toEqual([
-      '- [ ] Tested',
-      '- [ ] - [x] looks like a checkbox',
-      '- [ ] Two lines',
-    ]);
-  });
-
-  it('keeps the checked state of an edit', () => {
-    expect(dodForEdit(criteria)).toEqual([
+  it('writes every criterion as a checkbox, its checked state kept and blank ones left out', () => {
+    expect(dodEntries(criteria)).toEqual([
       '- [x] Tested',
       '- [ ] - [x] looks like a checkbox',
       '- [ ] Two lines',
     ]);
   });
 
-  it('reads back what it formats', () => {
-    const items = [
-      { text: 'A', checked: true },
-      { text: 'B', checked: false },
-    ];
-    expect(parseDod(formatDod(items))).toEqual(items);
+  it('formats a plain list, and reads the same texts back', () => {
+    const texts = ['A', 'B', '[x] starts with a checkbox'];
+    const list = formatDod(texts.map((text) => ({ text, checked: true })));
+    expect(list).toBe('- A\n- B\n- [ ] [x] starts with a checkbox');
+    expect(parseDod(list).map((item) => item.text)).toEqual(texts);
   });
 
   it('reads list items written on the forge', () => {

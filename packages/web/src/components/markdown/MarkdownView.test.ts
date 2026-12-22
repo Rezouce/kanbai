@@ -218,6 +218,15 @@ describe('MarkdownView', () => {
     expect(boxes.every((box) => box.disabled)).toBe(true);
   });
 
+  it('shows a task list as a plain list with `hideCheckboxes`', () => {
+    const wrapper = mount(MarkdownView, {
+      props: { source: 'Intro\n\n- [x] Tested\n- [ ] Documented', hideCheckboxes: true },
+    });
+
+    expect(wrapper.findAll('li').map((item) => item.text())).toEqual(['Tested', 'Documented']);
+    expect(wrapper.find('input, [class^="task-list"]').exists()).toBe(false);
+  });
+
   it('disables checkboxes written as raw HTML too', () => {
     const root = render('<input type="checkbox" checked> <input type="text" value="x">');
 

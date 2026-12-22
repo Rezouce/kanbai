@@ -184,7 +184,7 @@ line each, `Merge request:` on GitLab: the open or merged ones that close the is
 only mention it; in `--json`, `task.linkedChangeRequests` is
 `{ url: string; path: string; number: number; title: string; merged: boolean; closes: boolean }[]`:
 `path` is the request's repository, another one when a request elsewhere mentions the task, and
-`closes` false when it only mentions it), description, the Definition of Done as a checklist and the comments. `task.timeTracking` is
+`closes` false when it only mentions it), description, the Definition of Done as a plain list (only `criteria[].checked` in `--json` tells what is ticked on the forge) and the comments. `task.timeTracking` is
 `{ running: boolean; intervals: { from: string; to: string | null }[] }`: the periods the task
 was In progress and neither paused nor blocked, the last one with `to: null` while it runs. Only
 working hours count (Monday to Friday, 09:00 to 17:00).

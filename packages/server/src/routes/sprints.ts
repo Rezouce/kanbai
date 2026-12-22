@@ -68,7 +68,7 @@ const activeQuery = z.strictObject(taskFilterShape);
 
 /**
  * `?totals=true` adds the story points totals of each sprint, read from its meeting report, and the
- * trends of the last closed ones, computed from the same reads.
+ * trends of the last closed ones.
  */
 const listQuery = z.strictObject({ totals: optionalBooleanFlag });
 
@@ -117,19 +117,20 @@ export function sprintRoutes(services: Services) {
 
   return new Hono()
     .get('/', validate('query', listQuery), async (c) => {
-      let read: Omit<SprintsWithTotalsResult, 'trends'>;
-      let trends: SprintTrends | null = null;
+      let read: Omit<SprintsWithTotalsResult, 'trends'> & { trends: SprintTrends | null };
       if (c.req.valid('query').totals) {
-        const withTotals = await sprints.listSprintsWithTotals();
-        ({ trends } = withTotals);
-        read = withTotals;
+        read = await sprints.listSprintsWithTotals();
       } else {
         const list = await sprints.listSprints();
-        read = { ...list, sprints: list.sprints.map((sprint) => ({ ...sprint, totals: null })) };
+        read = {
+          ...list,
+          sprints: list.sprints.map((sprint) => ({ ...sprint, totals: null })),
+          trends: null,
+        };
       }
       return c.json({
         sprints: read.sprints,
-        trends,
+        trends: read.trends,
         activeSprint: activeSprintOf(read.sprints)?.number ?? null,
         warnings: read.warnings,
         repoWarnings: read.repoWarnings,

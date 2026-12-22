@@ -60,7 +60,6 @@ const columns = computed(() =>
         class="min-w-0 flex-1 text-center text-[11px]"
         :title="column.sentence"
         data-testid="trend-column"
-        :data-sprint="column.point.sprint"
       >
         <span class="sr-only">{{ column.sentence }}</span>
         <div aria-hidden="true">

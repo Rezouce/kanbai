@@ -264,13 +264,13 @@ test.describe('closed sprints', () => {
     const velocity = page.getByTestId('trend-velocity').getByTestId('trend-value');
     await expect(velocity).toHaveText(['5', '5']);
     const share = page.getByTestId('trend-not-planned').getByTestId('trend-value');
-    await expect(share).toHaveText(['0%', '40%']);
+    await expect(share).toHaveText(['0', '40']);
 
     const row = page.getByTestId('trend-row-2');
     await expect(row).toBeHidden();
     await page.getByTestId('trends-details').locator('summary').press('Enter');
     await expect(row).toBeVisible();
-    await expect(row).toContainText('40%');
+    await expect(row).toContainText('40 %');
   });
 
   test('the meeting report sorts by a column, and copies for Confluence in that order', async ({

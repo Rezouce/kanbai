@@ -70,22 +70,21 @@ describe('sprintFigures', () => {
       false,
     );
     expect(figures).toMatchObject({
-      plannedDoneSp: 0.3,
-      notPlannedDoneSp: 0.1,
       doneSp: 0.4,
+      notPlannedDoneSp: 0.1,
       notPlannedShare: 0.25,
     });
   });
 
   it('compares the revised totals with the estimates, work left at the closing included', () => {
-    const { estimateGap } = sprintFigures(
+    const figures = sprintFigures(
       [
         done({ estimatedSpAtStart: 5, doneSp: 4, revisedTotal: 8, statusAtEnd: 'in-progress' }),
         done({ planned: false, estimatedSpAtStart: 3, doneSp: 2, revisedTotal: 2 }),
       ],
       false,
     );
-    expect(estimateGap).toEqual({ tasks: 2, estimatedSp: 8, revisedSp: 10, ratio: 0.25 });
+    expect(figures?.estimateGap).toEqual({ estimatedSp: 8, revisedSp: 10, ratio: 0.25 });
   });
 
   it('leaves the tasks without estimate and the abandoned ones out of the estimate gap', () => {
@@ -97,19 +96,25 @@ describe('sprintFigures', () => {
       ],
       false,
     );
-    expect(figures.estimateGap).toEqual({ tasks: 1, estimatedSp: 4, revisedSp: 4, ratio: 0 });
-    expect(figures.doneSp).toBe(10);
+    expect(figures?.estimateGap).toEqual({ estimatedSp: 4, revisedSp: 4, ratio: 0 });
+    expect(figures?.doneSp).toBe(10);
   });
 
   it('has no share without Done SP, and no gap without an estimated task', () => {
     expect(sprintFigures([done({ estimatedSpAtStart: null, doneSp: 0 })], true)).toEqual({
-      plannedDoneSp: 0,
-      notPlannedDoneSp: 0,
       doneSp: 0,
+      notPlannedDoneSp: 0,
       notPlannedShare: null,
-      estimateGap: { tasks: 0, estimatedSp: 0, revisedSp: 0, ratio: null },
+      estimateGap: { estimatedSp: 0, revisedSp: 0, ratio: null },
       incomplete: true,
     });
+  });
+
+  it('tells a sprint where nothing was done from one whose closing values are lost', () => {
+    const lost = done({ statusAtEnd: null, doneSp: null, revisedTotal: null });
+    expect(sprintFigures([], false)).toMatchObject({ doneSp: 0, incomplete: false });
+    expect(sprintFigures([lost], true)).toBeNull();
+    expect(sprintFigures([], true)).toBeNull();
   });
 });
 
@@ -472,9 +477,17 @@ function memoryStore(initial: UserConfig): UserConfigStore {
   };
 }
 
-function setup(repos: FakeRepoSeed[] = [apiRepo(), webRepo()], followed = [API, WEB]) {
+function setup(
+  repos: FakeRepoSeed[] = [apiRepo(), webRepo()],
+  followed = [API, WEB],
+  team?: string,
+) {
   const forge = createFakeForge({ repos }, { now: NOW });
-  const config = memoryStore({ ...emptyUserConfig(), repos: followed });
+  const config = memoryStore({
+    ...emptyUserConfig(),
+    repos: followed,
+    ...(team === undefined ? {} : { team }),
+  });
   const forgeProvider = () => forge;
   const repositories = createRepositoryService({
     config,
@@ -524,10 +537,13 @@ describe('SprintService.capacityHistory', () => {
     const [latest] = (await service.capacityHistory()).sprints;
     expect(latest).toMatchObject({
       sprint: 5,
-      doneSp: 14,
-      notPlannedShare: 0.214286,
-      estimateGap: { tasks: 3, estimatedSp: 12, revisedSp: 14, ratio: 0.166667 },
-      incomplete: false,
+      plannedDoneSp: 11,
+      figures: {
+        doneSp: 14,
+        notPlannedShare: 0.214286,
+        estimateGap: { estimatedSp: 12, revisedSp: 14, ratio: 0.166667 },
+        incomplete: false,
+      },
     });
   });
 
@@ -589,7 +605,7 @@ describe('SprintService.capacityHistory', () => {
     );
     const result = await service.capacityHistory();
     expect(result.sprints).toMatchObject([
-      { sprint: 1, plannedDoneSp: 5, notPlannedDoneSp: 0, incomplete: true },
+      { sprint: 1, plannedDoneSp: 5, notPlannedDoneSp: 0, figures: { incomplete: true } },
     ]);
     expect(
       result.warnings.map((warning) => [
@@ -605,6 +621,42 @@ describe('SprintService.capacityHistory', () => {
 });
 
 describe('SprintService.capacityHistory reads', () => {
+  const nineSprints = () =>
+    setup(
+      [
+        {
+          path: 'acme/api',
+          files: { '.kanbai.yaml': RULES_YAML },
+          milestones: Array.from({ length: 9 }, (_, index) => closedMilestone(index + 1, [])),
+        },
+      ],
+      [API],
+    );
+
+  it('reads at most 4 sprints at the same time, however many are asked for', async () => {
+    const { forge, service } = nineSprints();
+    let running = 0;
+    let most = 0;
+    vi.spyOn(forge, 'listIssuesByMilestone').mockImplementation(async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      return [];
+    });
+    expect((await service.capacityHistory(9)).sprints).toHaveLength(9);
+    expect(most).toBe(4);
+  });
+
+  it('reads no other sprint once one cannot be read', async () => {
+    const { forge, service } = nineSprints();
+    const failure = new Error('Bad gateway.');
+    const read = vi.spyOn(forge, 'listIssuesByMilestone').mockRejectedValue(failure);
+    await expect(service.capacityHistory(9)).rejects.toBe(failure);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(read).toHaveBeenCalledTimes(4);
+  });
+
   it('leaves out a sprint whose milestones are not all closed', async () => {
     const web = webRepo();
     const { service } = setup([
@@ -1021,14 +1073,31 @@ describe('SprintService.listSprintsWithTotals trends', () => {
 
     expect(trends.sprints.map((entry) => entry.sprint)).toEqual([1, 2, 3, 4, 5]);
     expect(trends.warnings).toEqual([]);
-    expect(
-      trends.sprints
-        .map(({ sprint, closedOn, figures }) => ({ sprint, closedOn, ...figures }))
-        .reverse(),
-    ).toEqual(capacity.sprints);
+    const figures = (entries: readonly { sprint: number; figures: unknown }[]) =>
+      entries.map((entry) => [entry.sprint, entry.figures]);
+    expect(figures(trends.sprints)).toEqual(figures(capacity.sprints).reverse());
   });
 
-  it('keeps the last 8 closed sprints', async () => {
+  it('names the sprint with its team, and dates its closing', async () => {
+    const { service } = setup(
+      [
+        {
+          path: 'acme/api',
+          files: { '.kanbai.yaml': `${RULES_YAML}teams: [api, web]\n` },
+          milestones: [{ ...closedMilestone(3, []), title: 'Sprint 3 · api' }],
+        },
+      ],
+      [API],
+      'api',
+    );
+    const { trends } = await service.listSprintsWithTotals();
+    expect(trends.sprints).toMatchObject([
+      { sprint: 3, name: 'Sprint 3 · api', closedOn: closedOn(3) },
+    ]);
+  });
+
+  it('keeps the last 8 closed sprints, the active one not counted', async () => {
+    const withoutClosingValues = 1;
     const closed = Array.from({ length: 9 }, (_, index): Closed => ({
       sprint: index + 1,
       planned: true,
@@ -1040,14 +1109,22 @@ describe('SprintService.listSprintsWithTotals trends', () => {
         {
           path: 'acme/api',
           files: { '.kanbai.yaml': RULES_YAML },
-          milestones: closed.map((entry) =>
-            closedMilestone(entry.sprint, [summaryRow(entry.sprint, 'Task', entry)]),
-          ),
+          milestones: [
+            ...closed.map((entry) =>
+              closedMilestone(
+                entry.sprint,
+                entry.sprint === withoutClosingValues
+                  ? []
+                  : [summaryRow(entry.sprint, 'Task', entry)],
+              ),
+            ),
+            { title: 'Sprint 10' },
+          ],
           issues: closed.map((entry) =>
             issue(entry.sprint, {
               state: 'closed',
               milestone: `Sprint ${String(entry.sprint)}`,
-              comments: closedComments(entry),
+              comments: entry.sprint === withoutClosingValues ? [] : closedComments(entry),
             }),
           ),
         },
@@ -1056,6 +1133,7 @@ describe('SprintService.listSprintsWithTotals trends', () => {
     );
     const { trends } = await service.listSprintsWithTotals();
     expect(trends.sprints.map((entry) => entry.sprint)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(trends.warnings).toEqual([]);
   });
 
   it('adds no read to those of the totals', async () => {
@@ -1106,6 +1184,31 @@ describe('SprintService.listSprintsWithTotals trends', () => {
     ]);
   });
 
+  it('marks a sprint incomplete when its summary cannot be read, as the capacity history does', async () => {
+    const api = apiRepo();
+    const { service } = setup([
+      {
+        ...api,
+        milestones: (api.milestones ?? []).map((milestone) =>
+          milestone.title === 'Sprint 5'
+            ? {
+                ...milestone,
+                description:
+                  '**KanbAI · Sprint 5 · summary** (generated by KanbAI, do not edit)\n\nedited by hand',
+              }
+            : milestone,
+        ),
+      },
+      webRepo(),
+    ]);
+    const { trends } = await service.listSprintsWithTotals();
+    expect(trends.sprints.at(-1)).toMatchObject({ sprint: 5, figures: { incomplete: true } });
+    expect(trends.sprints.at(-2)).toMatchObject({ sprint: 4, figures: { incomplete: false } });
+    expect(trends.warnings.map((warning) => warning.code)).toEqual(['corrupted-summary']);
+    const { sprints } = await service.capacityHistory();
+    expect(sprints[0]).toMatchObject({ sprint: 5, figures: { incomplete: true } });
+  });
+
   it('leaves a hole for the sprint whose issues cannot be read, and keeps the others', async () => {
     const { forge, service } = setup();
     failing(forge, 'acme/web', 'Sprint 5');
@@ -1151,6 +1254,10 @@ describe('SprintService.listSprintsWithTotals trends', () => {
     expect(trends.sprints).toMatchObject([
       { sprint: 1, figures: { doneSp: 5, incomplete: true } },
       { sprint: 2, figures: null },
+    ]);
+    expect((await service.capacityHistory()).sprints).toMatchObject([
+      { sprint: 2, plannedDoneSp: 0, notPlannedDoneSp: 0, figures: null },
+      { sprint: 1, plannedDoneSp: 5, figures: { doneSp: 5, incomplete: true } },
     ]);
     expect(trends.warnings.map((warning) => [warning.sprint, warning.code])).toEqual([
       [1, 'missing-closing'],

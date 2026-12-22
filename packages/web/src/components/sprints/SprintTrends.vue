@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import { useRepoNames } from '../../composables/useRepoNames.js';
 import { formatSp } from '../task/task.js';
 import WarningList from '../ui/WarningList.vue';
 import TrendChart from './TrendChart.vue';
 import {
   estimateGapPoints,
   formatPercent,
+  missingRecords,
   notPlannedPoints,
   velocityPoints,
   type SprintTrends,
@@ -13,7 +15,7 @@ import {
 
 /**
  * The trends of the last closed sprints: velocity, Not planned share and estimate gap, as charts
- * and as a table. The table alone with a single sprint, a sentence with none.
+ * and as a table.
  */
 const props = defineProps<{
   trends: SprintTrends;
@@ -21,17 +23,20 @@ const props = defineProps<{
   unreadable: boolean;
 }>();
 
+const { repoLabel } = useRepoNames();
 const headingId = useId();
 const sprints = computed(() => props.trends.sprints);
 const known = computed(() => sprints.value.some((sprint) => sprint.figures !== null));
 const incomplete = computed(() => sprints.value.some((sprint) => sprint.figures?.incomplete));
+const warnings = computed(() => missingRecords(props.trends, repoLabel));
 
 const message = computed(() => {
+  if (!known.value && props.unreadable) {
+    return 'No trends while a repository cannot be read: its story points would be missing.';
+  }
   if (sprints.value.length === 0) return 'No closed sprint yet: the trends start with the first.';
   if (!known.value) {
-    return props.unreadable
-      ? 'No trends while a repository cannot be read: its story points would be missing.'
-      : 'No trends: the closed sprints have no closing values that can be read.';
+    return 'No trends: the closed sprints have no closing values that can be read.';
   }
   if (sprints.value.length === 1) {
     return 'One closed sprint so far: the charts start with the second.';
@@ -51,12 +56,15 @@ const message = computed(() => {
       {{ message }}
     </p>
     <WarningList
-      title="Closing values are missing."
-      :warnings="trends.warnings"
+      title="Closing records are missing or cannot be read."
+      :warnings="warnings"
       data-testid="trends-warnings"
     />
     <template v-if="known">
-      <div v-if="sprints.length > 1" class="grid gap-3 md:grid-cols-3">
+      <div
+        v-if="sprints.length > 1"
+        class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3"
+      >
         <TrendChart
           title="Velocity"
           description="Done SP, planned or not"
@@ -65,14 +73,14 @@ const message = computed(() => {
           data-testid="trend-velocity"
         />
         <TrendChart
-          title="Not planned"
+          title="Not planned (%)"
           description="Share of the Done SP that was not planned"
           :points="notPlannedPoints(sprints)"
           :min-range="1"
           data-testid="trend-not-planned"
         />
         <TrendChart
-          title="Estimate gap"
+          title="Estimate gap (%)"
           description="Revised total against the estimate at start: + took more"
           :points="estimateGapPoints(sprints)"
           :min-range="0.2"
@@ -84,7 +92,7 @@ const message = computed(() => {
         class="m-0 text-xs text-text-secondary"
         data-testid="trends-incomplete-note"
       >
-        * Incomplete: tasks are missing from the figures of this sprint.
+        * Incomplete: tasks may be missing from the figures of the marked sprints.
       </p>
       <details :open="sprints.length === 1" data-testid="trends-details">
         <summary class="cursor-pointer text-xs font-semibold text-accent-text">
@@ -136,6 +144,10 @@ const message = computed(() => {
             </tbody>
           </table>
         </div>
+        <p class="m-0 mt-2 text-xs text-text-secondary" data-testid="trends-estimate-note">
+          Estimated and Revised SP leave out the Abandoned tasks and those without an estimate at
+          start.
+        </p>
       </details>
     </template>
   </section>

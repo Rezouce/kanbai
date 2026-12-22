@@ -197,6 +197,18 @@ export function createLimiter(concurrency: number): Limiter {
     });
 }
 
+export async function mapInGroupsUntilFailure<T, R>(
+  items: readonly T[],
+  size: number,
+  task: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += size) {
+    results.push(...(await Promise.all(items.slice(start, start + size).map(task))));
+  }
+  return results;
+}
+
 /** A value read, with the warnings to show about its repositories. */
 export interface Read<T> {
   readonly value: T;

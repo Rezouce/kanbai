@@ -22,7 +22,7 @@ import { useRepoNames } from '../composables/useRepoNames.js';
 /**
  * `/reports`: every sprint, highest number first, with its state, dates, repositories and story
  * points, and the sprint warnings. The server sums the story points of each sprint
- * (`GET /api/sprints?totals=true`) and computes the trends of the closed ones from the same reads.
+ * (`GET /api/sprints?totals=true`) and computes the trends of the closed ones.
  * Each row copies its meeting report for Confluence.
  */
 const listApi = useApi();

@@ -71,7 +71,8 @@ function parseLines(markdown: string): DodCriterion[] {
  * The lines of a `formatDod` list after an edit of its text, blank ones included. The list does not
  * show which criteria are checked on the forge, so each line gets that state from `before`, the
  * lines before the edit: a line keeps it when others are added or removed around it, and while its
- * own text changes, even emptied then typed again. `checkedTexts` holds the texts seen checked
+ * own text changes, even emptied then typed again. When several lines replace others at once, the
+ * closest text keeps it. `checkedTexts` holds the texts seen checked
  * since the list was opened: a line cut then pasted elsewhere, or restored by an undo, is checked
  * again. A checkbox typed in the list is taken off the text and checks nothing.
  */
@@ -89,13 +90,11 @@ export function editDodLines(
   const replaced = before.slice(head, before.length - tail);
   const written = texts.slice(head, texts.length - tail);
 
+  const reworded = pairReworded(replaced, written);
+
   const isChecked = (text: string, index: number): boolean => {
-    const same = replaced.find((line) => line.text === text);
-    if (same !== undefined) return same.checked;
-    const edited = replaced[index];
-    if (edited !== undefined && !written.includes(edited.text)) {
-      if (edited.checked || !isBlank(edited.text)) return edited.checked;
-    }
+    const source = replaced.find((line) => line.text === text) ?? reworded.get(index);
+    if (source !== undefined) return source.checked;
     return checkedTexts.has(text) && texts.filter((other) => other === text).length === 1;
   };
   return [
@@ -103,6 +102,48 @@ export function editDodLines(
     ...written.map((text, index) => ({ text, checked: isChecked(text, index) })),
     ...before.slice(before.length - tail),
   ];
+}
+
+/**
+ * The line of `replaced` each line of `written` is a new wording of, by index in `written`: the one
+ * it shares the most words with, or the one at its place when they share none.
+ */
+function pairReworded(
+  replaced: readonly DodCriterion[],
+  written: readonly string[],
+): ReadonlyMap<number, DodCriterion> {
+  const gone = replaced
+    .map((line, place) => ({ line, place }))
+    .filter(({ line }) => !written.includes(line.text) && (line.checked || !isBlank(line.text)));
+  const known = new Set(replaced.map((line) => line.text));
+  const candidates = written
+    .flatMap((text, index) =>
+      known.has(text)
+        ? []
+        : gone.map(({ line, place }) => ({
+            line,
+            index,
+            shared: sharedWords(line.text, text),
+            samePlace: place === index,
+          })),
+    )
+    .filter(({ shared, samePlace }) => shared > 0 || samePlace)
+    .sort((a, b) => b.shared - a.shared || Number(b.samePlace) - Number(a.samePlace));
+
+  const pairs = new Map<number, DodCriterion>();
+  const paired = new Set<DodCriterion>();
+  for (const { line, index } of candidates) {
+    if (pairs.has(index) || paired.has(line)) continue;
+    pairs.set(index, line);
+    paired.add(line);
+  }
+  return pairs;
+}
+
+function sharedWords(a: string, b: string): number {
+  const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const other = words(b);
+  return [...words(a)].filter((word) => other.has(word)).length;
 }
 
 /**

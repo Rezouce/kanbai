@@ -768,6 +768,20 @@ describe('kanbai create', () => {
     ]);
   });
 
+  it('keeps a --dod criterion written as a ticked checkbox ticked', async () => {
+    const output = await runJson<TaskOutput>([
+      ...base,
+      '--dod',
+      '- [x] Log written',
+      '--dod',
+      'Docs',
+    ]);
+    expect(output.task.definitionOfDone.criteria).toEqual([
+      { text: 'Log written', checked: true },
+      { text: 'Docs', checked: false },
+    ]);
+  });
+
   it('reads --dod-file as one criterion per line', async () => {
     const file = await writeInput('dod.txt', 'Log written\n\n  Log rotated  \n');
     const output = await runJson<TaskOutput>([...base, '--dod-file', file]);

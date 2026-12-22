@@ -252,6 +252,33 @@ describe('DodEditor', () => {
       expect(await editCheckedAC(...steps)).toEqual(criteria(...expected));
     });
 
+    it.each<[string, string, [string, boolean][]]>([
+      [
+        'a new line and a new wording pasted over a checked criterion',
+        '- Docs updated\n- Login works with SSO\n- Tests pass',
+        [
+          ['Docs updated', false],
+          ['Login works with SSO', true],
+          ['Tests pass', false],
+        ],
+      ],
+      [
+        'both criteria pasted over, reworded and in another order',
+        '- All tests pass\n- The login works',
+        [
+          ['All tests pass', false],
+          ['The login works', true],
+        ],
+      ],
+    ])('%s', async (_, text, expected) => {
+      const { wrapper, state } = mountDod(criteria(['Login works', true], ['Tests pass', false]));
+      await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
+      await wrapper.get('[data-testid="markdown-input"]').setValue(text);
+
+      expect(state.value).toEqual(criteria(...expected));
+      wrapper.unmount();
+    });
+
     it('two criteria with the same text, one of them edited', async () => {
       const { wrapper, state } = mountDod(criteria(['A', true], ['A', false]));
       await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');

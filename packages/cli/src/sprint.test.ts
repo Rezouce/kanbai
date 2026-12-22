@@ -229,7 +229,14 @@ describe('kanbai sprint', () => {
 
     const capacity = await runJson<SprintCapacityOutput>(['sprint', 'capacity']);
     expect(capacity.sprints).toMatchObject([{ sprint: 1, plannedDoneSp: 4, notPlannedDoneSp: 0 }]);
-
+    expect(capacity.sprints[0]).toMatchObject({ doneSp: 4, notPlannedShare: 0, incomplete: false });
+    expect(await runJson<SprintCapacityOutput>(['sprint', 'capacity', '--last', '8'])).toEqual(
+      capacity,
+    );
+    expect((await runJsonError(['sprint', 'capacity', '--last', '0'], 2)).code).toBe('usage');
+    const text = (await run(['sprint', 'capacity'])).stdout;
+    expect(text).toContain('total Done 4 SP (0 % Not planned)');
+    expect(text).toMatch(/estimated 6 SP, revised 7 SP \(\+17 %\)/);
     const consistency = await runJson<SprintCheckOutput>(['sprint', 'check', '1']);
     expect(consistency.mismatches).toEqual([]);
   });

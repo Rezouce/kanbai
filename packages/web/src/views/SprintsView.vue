@@ -3,6 +3,7 @@ import { computed, onMounted, ref, shallowRef, useId } from 'vue';
 import { RouterLink } from 'vue-router';
 import { repoHostPath } from '../components/repositories/repositories.js';
 import ConfluenceCopyButton from '../components/sprints/ConfluenceCopyButton.vue';
+import SprintTrends from '../components/sprints/SprintTrends.vue';
 import {
   SPRINT_STATES,
   sprintDates,
@@ -21,7 +22,8 @@ import { useRepoNames } from '../composables/useRepoNames.js';
 /**
  * `/reports`: every sprint, highest number first, with its state, dates, repositories and story
  * points, and the sprint warnings. The server sums the story points of each sprint
- * (`GET /api/sprints?totals=true`). Each row copies its meeting report for Confluence.
+ * (`GET /api/sprints?totals=true`) and computes the trends of the closed ones from the same reads.
+ * Each row copies its meeting report for Confluence.
  */
 const listApi = useApi();
 const { repoLabel } = useRepoNames();
@@ -107,6 +109,11 @@ onMounted(() => void load());
       >
     </EmptyState>
     <template v-else-if="body !== null">
+      <SprintTrends
+        v-if="body.trends !== null"
+        :trends="body.trends"
+        :unreadable="repoWarnings.length > 0"
+      />
       <p
         v-if="copyDisabledReason !== undefined"
         :id="copyDisabledId"

@@ -8,7 +8,7 @@ import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fa
 import { createRepositoryService } from './repositories.js';
 import { SprintStartIncompleteError, type SprintSelection } from './sprint-start.js';
 import { SprintAddAfterCreateError, createSprintService } from './sprints.js';
-import type { CapacityHistory } from './reports.js';
+import { sprintFigures, type CapacityHistory } from './reports.js';
 import { createTaskReadService } from './tasks-read.js';
 import { createTaskWriteService } from './tasks-write.js';
 
@@ -121,8 +121,8 @@ function setup(options: SetupOptions = {}) {
     sprints: entries.map(([sprint, plannedDoneSp]) => ({
       sprint,
       closedOn: null,
+      ...sprintFigures([], false),
       plannedDoneSp,
-      notPlannedDoneSp: 0,
     })),
     warnings: [],
   });

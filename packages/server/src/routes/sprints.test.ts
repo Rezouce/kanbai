@@ -185,10 +185,14 @@ describe('GET /api/sprints', () => {
     expect(list.warnings).toEqual([]);
     expect(list.repoWarnings).toEqual([]);
     // Without `totals=true`, the meeting reports are not read.
-    expect(list).toMatchObject({ activeSprint: 2, sprints: [{ totals: null }, { totals: null }] });
+    expect(list).toMatchObject({
+      activeSprint: 2,
+      sprints: [{ totals: null }, { totals: null }],
+      trends: null,
+    });
   });
 
-  it('adds the story points totals of each sprint with totals=true', async () => {
+  it('adds the story points totals and the trends with totals=true', async () => {
     const api = await sprintApi();
     await startSprint(api);
     const response = await api.get('/api/sprints?totals=true');
@@ -199,6 +203,7 @@ describe('GET /api/sprints', () => {
         { number: 2, totals: { plannedSp: 5, doneSp: null, notPlannedDoneSp: 0 } },
         { number: 1, totals: { plannedSp: 5, doneSp: 5, notPlannedDoneSp: 0 } },
       ],
+      trends: { sprints: [{ sprint: 1, figures: { doneSp: 5 } }], warnings: [] },
     });
   });
 
@@ -985,7 +990,18 @@ describe('GET /api/capacity', () => {
     const response = await api.get('/api/capacity');
     expect(response.status).toBe(200);
     expect(await jsonOf(response)).toEqual({
-      sprints: [{ sprint: 1, closedOn: '2026-10-15', plannedDoneSp: 5, notPlannedDoneSp: 0 }],
+      sprints: [
+        {
+          sprint: 1,
+          closedOn: '2026-10-15',
+          plannedDoneSp: 5,
+          notPlannedDoneSp: 0,
+          doneSp: 5,
+          notPlannedShare: 0,
+          estimateGap: { tasks: 1, estimatedSp: 5, revisedSp: 5, ratio: 0 },
+          incomplete: false,
+        },
+      ],
       warnings: [],
     });
   });

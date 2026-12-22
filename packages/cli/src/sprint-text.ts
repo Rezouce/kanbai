@@ -66,6 +66,12 @@ function capacityLine(capacity: SprintCapacityOutput): string {
   return `Capacity: ${values.join(', ')} (average ${formatSp(Math.round(average * 100) / 100)}).`;
 }
 
+function formatPercent(ratio: number | null, signed = false): string {
+  if (ratio === null) return '-';
+  const percent = Math.round(ratio * 100);
+  return `${signed && percent > 0 ? '+' : ''}${String(percent)} %`;
+}
+
 export function formatCapacity(capacity: SprintCapacityOutput): string {
   if (capacity.sprints.length === 0) return 'No closed sprint yet.\n';
   const rows = capacity.sprints.map((sprint) => [
@@ -73,6 +79,9 @@ export function formatCapacity(capacity: SprintCapacityOutput): string {
     `closed ${sprint.closedOn ?? '-'}`,
     `planned Done ${formatSp(sprint.plannedDoneSp)}`,
     `Not planned Done ${formatSp(sprint.notPlannedDoneSp)}`,
+    `total Done ${formatSp(sprint.doneSp)} (${formatPercent(sprint.notPlannedShare)} Not planned)`,
+    `estimated ${formatSp(sprint.estimateGap.estimatedSp)}, revised ${formatSp(sprint.estimateGap.revisedSp)} (${formatPercent(sprint.estimateGap.ratio, true)})`,
+    sprint.incomplete ? 'incomplete' : '',
   ]);
   return table(rows) + capacityLine(capacity) + '\n';
 }

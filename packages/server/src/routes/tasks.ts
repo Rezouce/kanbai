@@ -66,6 +66,7 @@ const storyPointsBody = z.strictObject({ storyPoints: z.number().nullable() });
 const startBody = z.strictObject({
   takeOver: z.boolean().exactOptional(),
   keepAssignee: z.boolean().exactOptional(),
+  alreadyStarted: z.boolean().exactOptional(),
 });
 const assignBody = z.strictObject({ login: z.string().nullable() });
 const reasonBody = z.strictObject({ reason: z.string() });

@@ -9,6 +9,7 @@ import { isBlank } from '../../markdown/dod.js';
 import { taskBody } from '../sprint/sprint.js';
 import TakeOverDialog from './TakeOverDialog.vue';
 import { assigneesOf, taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.js';
+import { useResumableStart } from './useResumableStart.js';
 
 /**
  * Workflow actions of a task. The forge is the authority, so nothing is refused here: the buttons
@@ -30,6 +31,7 @@ const props = defineProps<{
 const emit = defineEmits<{ updated: [body: TaskBody] }>();
 
 const { send, loading, error } = useApi();
+const readsAfterRefusal = useApi();
 /** Block and Abandon show their refusals in their own dialog, not on the page. */
 const dialogs = useApi();
 
@@ -40,6 +42,7 @@ const abandonReason = ref('');
 /** Logins the task is assigned to, when starting it would take it over. */
 const takeOverFrom = ref<readonly string[] | null>(null);
 const takeOverError = ref<ApiError | null>(null);
+const startTask = useResumableStart(send);
 
 const ABANDON_CONSEQUENCES = [
   'KanbAI posts the reason as a comment, adds the abandoned label and closes the issue as not planned.',
@@ -52,6 +55,14 @@ async function run(request: Parameters<typeof send<TaskBody>>[0]): Promise<void>
   } catch {
     // Shown by the error banner.
   }
+}
+
+async function showIfAlreadyStarted(failure: unknown): Promise<void> {
+  if (!(failure instanceof ApiError) || failure.code !== 'already-in-progress') return;
+  const body = await readsAfterRefusal.call((api) =>
+    taskEndpoint(api).$get({ param: taskParam(props.task), query: {} }),
+  );
+  if (body !== undefined) emit('updated', body);
 }
 
 async function start(): Promise<void> {
@@ -67,12 +78,7 @@ async function start(): Promise<void> {
     return;
   }
   try {
-    emit(
-      'updated',
-      await send((api) =>
-        taskEndpoint(api).start.$post({ param: taskParam(props.task), json: {} }),
-      ),
-    );
+    emit('updated', await startTask(props.task));
   } catch (failure) {
     // Assigned on the forge since the page was read: ask, as when it was known.
     if (failure instanceof ApiError && failure.code === 'assigned-to-someone-else') {
@@ -80,6 +86,7 @@ async function start(): Promise<void> {
       takeOverError.value = null;
       takeOverFrom.value = assigneesOf(failure.details);
     }
+    await showIfAlreadyStarted(failure);
   }
 }
 
@@ -94,6 +101,11 @@ async function startAssigned(choice: 'take-over' | 'keep'): Promise<void> {
     takeOverFrom.value = null;
     emit('updated', body);
   } catch (failure) {
+    if (failure instanceof ApiError && failure.code === 'already-in-progress') {
+      takeOverFrom.value = null;
+      await showIfAlreadyStarted(failure);
+      return;
+    }
     error.value = null;
     takeOverError.value = ApiError.from(failure);
   }

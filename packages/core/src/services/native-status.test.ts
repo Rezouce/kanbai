@@ -137,13 +137,47 @@ describe('workflow with native statuses', () => {
     expect((await read(1)).status?.name).toBe('In dev');
 
     const update = vi.spyOn(forge, 'updateIssue');
-    const { task: detail } = await written(workflow.start(task(2)));
+    const { task: detail } = await written(workflow.start(task(2), { alreadyStarted: true }));
     expect(update).not.toHaveBeenCalled();
     expect((await read(2)).status?.name).toBe('In review');
     expect(detail.status).toBe('in-progress');
 
     await written(workflow.moveToTodo(task(2)));
     expect((await read(2)).status?.name).toBe('Ready');
+  });
+
+  it('refuses a task In progress by its status alone, and starts it again when asked', async () => {
+    const { forge, workflow, read } = setup([issue(1, { status: 'To do' })]);
+    await written(workflow.start(task(1)));
+    expect((await read(1)).labels).not.toContain('status:in-progress');
+    const update = vi.spyOn(forge, 'updateIssue');
+
+    expect(await workflow.start(task(1))).toMatchObject({
+      ok: false,
+      code: 'already-in-progress',
+      details: { task: task(1), assignees: [{ login: 'me' }] },
+    });
+    expect(update).not.toHaveBeenCalled();
+
+    const again = await written(workflow.start(task(1), { alreadyStarted: true }));
+    expect(again.task.status).toBe('in-progress');
+  });
+
+  it('startNext skips a task whose status became In progress after the list was read', async () => {
+    const { forge, workflow, taskReads, read } = setup([
+      issue(1, { milestone: 'Sprint 4' }),
+      issue(2, { milestone: 'Sprint 4' }),
+    ]);
+    await taskReads.listAvailableForAgents();
+    const statuses = await forge.listNativeStatuses?.(APP.path);
+    const inProgress = statuses?.find((status) => status.category === 'in-progress');
+    await forge.updateIssue(APP.path, 1, { status: inProgress?.id ?? '' });
+
+    const { task: detail } = await written(workflow.startNext());
+
+    expect(detail.number).toBe(2);
+    expect((await read(2)).status?.name).toBe('In progress');
+    expect((await read(1)).assignees).toEqual([]);
   });
 
   it('marks Done with a Done status, which closes the issue', async () => {

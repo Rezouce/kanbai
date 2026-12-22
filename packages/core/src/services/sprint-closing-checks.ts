@@ -44,7 +44,10 @@ export interface SprintClosingTask {
   readonly corruptedRecords: boolean;
 }
 
-export type NoActiveSprintRefusal = Refusal<'no-active-sprint', Record<string, never>>;
+export type NoActiveSprintRefusal<Details = Record<string, never>> = Refusal<
+  'no-active-sprint',
+  Details
+>;
 
 /** What the user enters for one task. */
 export interface SprintClosingEntry {

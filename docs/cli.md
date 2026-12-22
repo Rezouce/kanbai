@@ -39,12 +39,12 @@ follows with these commands is in [agent-guide.md](agent-guide.md), also printed
 
 ### Exit codes
 
-| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success.                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, `no-active-sprint`, `missing-story-points`, `sprint-not-found`, …), `no-sprint`, `label-case-conflict`, or what a poker room refuses (`not-seated`, `room-closed`, `round-changed`, `round-revealed`, `spectator`, `wait-timeout`, …).                 |
-| `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-fake-seed`, `invalid-config`, `port-in-use`, `port-unavailable`, `web-app-missing`, and for the poker commands: `poker-url-missing`, `invalid-poker-url`, `invalid-card`, `invalid-reason`, `reason-not-allowed`.   |
-| `3`  | Forge or authentication error (`forge-auth`, `forge-forbidden`, `forge-rate-limit`, `forge-not-found`, `forge-error`), a write stopped half way (`sprint-start-incomplete`, `sprint-close-incomplete`, `sprint-add-incomplete`), `poker-unreachable` or `poker-error` (the poker room does not answer, or answers something else), or `internal-error` for anything unexpected (secrets redacted from the message). |
+| Code | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-in-progress`, `no-available-task`, `already-blocked`, `unknown-type`, `no-active-sprint`, `missing-story-points`, `sprint-not-found`, …), `no-sprint`, `label-case-conflict`, or what a poker room refuses (`not-seated`, `room-closed`, `round-changed`, `round-revealed`, `spectator`, `wait-timeout`, …). |
+| `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-fake-seed`, `invalid-config`, `port-in-use`, `port-unavailable`, `web-app-missing`, and for the poker commands: `poker-url-missing`, `invalid-poker-url`, `invalid-card`, `invalid-reason`, `reason-not-allowed`.                               |
+| `3`  | Forge or authentication error (`forge-auth`, `forge-forbidden`, `forge-rate-limit`, `forge-not-found`, `forge-error`), a write stopped half way (`sprint-start-incomplete`, `sprint-close-incomplete`, `sprint-add-incomplete`, `start-incomplete`), `poker-unreachable` or `poker-error` (the poker room does not answer, or answers something else), or `internal-error` for anything unexpected (secrets redacted from the message).         |
 
 `forge-auth` details carry `login`, the command to run (`gh auth login --hostname <host>` /
 `glab auth login --hostname <host>`), when logging in again is the fix. `forge-forbidden` means the
@@ -55,6 +55,8 @@ A forge error does not mean nothing was written. `sprint-start-incomplete` and
 `sprint-add-incomplete` (`kanbai create --active-sprint`) means the task was created:
 `details.task` names it, `details.step` says how far it went. Never run the creation again, which
 would create a second issue; the message says what is left to do on that task.
+`start-incomplete` (`kanbai start --next`) means the forge failed while a task was being started:
+`details.task` names it, and it may be In progress already.
 
 ### Environment
 
@@ -225,12 +227,32 @@ Exits 2 when nothing is given. `TaskOutput`, as read
 after the last write. Refusals: `invalid-title`, `unknown-type`, `unknown-team`,
 `invalid-story-points`, …
 
-### `kanbai start <ref> [--take-over | --keep-assignee]`
+### `kanbai start (<ref> | --next) [--take-over | --keep-assignee] [--already-started]`
 
 Moves the task to In progress and assigns it to the current user. Refused with
 `assigned-to-someone-else` when someone else is assigned, unless `--take-over` (you become the
 only assignee) or `--keep-assignee` (the assignees are left as they are). Both: exits 2. `StartOutput`:
 `TaskOutput` plus `finish`, how to finish this task (`Closes #<number>`).
+
+A task already In progress, by its label or its native status, is refused with
+`already-in-progress` when it is assigned to you or to nobody: another agent with the same `gh` /
+`glab` login may be working on it. `--already-started` goes on with it (and removes `paused`), for
+example when a first `start` stopped half way on a forge error. It says nothing of a task assigned
+to someone else, which still needs `--take-over` or `--keep-assignee`. To restart only the time
+tracking of a paused task, use `kanbai resume`.
+
+`--next` starts the first task of `kanbai list` instead of `<ref>`. Each task is read again just
+before it is started; one that was started, assigned, blocked, closed or taken out of the sprint
+meanwhile is left alone, and the next one is tried. Any other failure stops the command, so it
+never starts two tasks. Refused with `no-active-sprint`, or `no-available-task` when none is left;
+the repositories that could not be read are in `details.warnings` (on stderr in text mode). When no
+active sprint is found and the forge failed to answer for a repository, the sprint may be there:
+the command fails with that forge error (exit 3).
+Exactly one of `<ref>` and `--next`, and `--next` with none of the other options: otherwise exit 2.
+
+GitHub and GitLab have no operation that checks a task and starts it at once. Two `start` commands
+run at the same moment can both read the task as To do and both succeed: the refusal covers starts
+that follow each other, not simultaneous ones.
 
 ### `kanbai pause <ref>` / `kanbai resume <ref>`
 

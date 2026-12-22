@@ -39,7 +39,12 @@ they differ.
 - A task with `anomalies` in `kanbai get` needs a human first: tell the user and stop.
 - `kanbai start` before you work. When it answers `assigned-to-someone-else`: for a task you
   picked from `kanbai list`, pick another one; for a task the user named, tell the user and stop.
-  Use `--take-over` only when the user asked for it.
+  Use `--take-over` only when the user asked for it. On `already-in-progress`, another
+  agent with your login may be working on the task: pick another one, or tell the user and stop, the
+  same way. Use `--already-started` only for a task you started yourself or when the user asked
+  for it.
+- To pick and start a task in one step, `kanbai start --next`: it skips the tasks other agents just
+  took.
 - Tick a Definition of Done criterion in the issue body only once you verified it.
 - When you cannot go on, `kanbai block <ref> --reason "<why>"` instead of guessing.
 - When you leave an In progress task for another one, `kanbai pause <ref>`; `kanbai resume <ref>`

@@ -244,6 +244,139 @@ describe('TaskActions', () => {
       expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     });
 
+    it('says the task was started meanwhile, and shows it as it is now', async () => {
+      const bodies: unknown[] = [];
+      const { wrapper } = mountActions(
+        { task: makeTask(), me: 'alice', inActiveSprint: true },
+        {
+          [`POST ${TASK_URL}/start`]: route(bodies, () =>
+            refusal('already-in-progress', 'acme/api#12 is already In progress.', {
+              assignees: [],
+            }),
+          ),
+          [`GET ${TASK_URL}`]: () => body({ status: 'in-progress' }),
+        },
+      );
+
+      await wrapper.get('[data-testid="action-start"]').trigger('click');
+      await flushPromises();
+
+      expect(bodies).toEqual([{}]);
+      expect(updates(wrapper)).toEqual(['in-progress']);
+      expect(wrapper.get('[role="alert"]').text()).toContain('is already In progress');
+    });
+
+    it('keeps refusing on the next click when the task could not be read after the refusal', async () => {
+      const bodies: unknown[] = [];
+      const { wrapper } = mountActions(
+        { task: makeTask(), me: 'alice', inActiveSprint: true },
+        {
+          [`POST ${TASK_URL}/start`]: route(bodies, () =>
+            refusal('already-in-progress', 'Already In progress.', { assignees: [] }),
+          ),
+          [`GET ${TASK_URL}`]: () => refusal('forge-error', 'github.com answered 502.', null, 502),
+        },
+      );
+
+      await wrapper.get('[data-testid="action-start"]').trigger('click');
+      await flushPromises();
+      await wrapper.get('[data-testid="action-start"]').trigger('click');
+      await flushPromises();
+
+      expect(bodies).toEqual([{}, {}]);
+    });
+
+    it('closes the take-over dialog on that refusal, and says so on the page', async () => {
+      const { wrapper } = mountActions(
+        { task: makeTask({ assignee: bob }), me: 'alice', inActiveSprint: true },
+        {
+          [`POST ${TASK_URL}/start`]: () =>
+            refusal('already-in-progress', 'acme/api#12 is already In progress.'),
+          [`GET ${TASK_URL}`]: () => body({ status: 'in-progress' }),
+        },
+      );
+
+      await wrapper.get('[data-testid="action-start"]').trigger('click');
+      await flushPromises();
+      inDialog('take-over-confirm')?.click();
+      await flushPromises();
+
+      expect(updates(wrapper)).toEqual(['in-progress']);
+      expect(dialog()).toBeNull();
+      expect(wrapper.get('[role="alert"]').text()).toContain('is already In progress');
+    });
+
+    it('finishes on the next click a Start the forge interrupted before assigning', async () => {
+      const bodies: unknown[] = [];
+      const answers = [
+        () => refusal('forge-error', 'github.com answered 502.', null, 502),
+        () => refusal('already-in-progress', 'Already In progress.', { assignees: [] }),
+        () => body({ status: 'in-progress' }),
+      ];
+      const { wrapper } = mountActions(
+        { task: makeTask(), me: 'alice', inActiveSprint: true },
+        { [`POST ${TASK_URL}/start`]: route(bodies, () => (answers.shift() ?? body)()) },
+      );
+
+      await wrapper.get('[data-testid="action-start"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.get('[role="alert"]').text()).toContain('answered 502');
+      await wrapper.get('[data-testid="action-start"]').trigger('click');
+      await flushPromises();
+
+      expect(bodies).toEqual([{}, {}, { alreadyStarted: true }]);
+      expect(updates(wrapper)).toEqual(['in-progress']);
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    });
+
+    it('forgets an interrupted Start once a later one succeeded', async () => {
+      const bodies: unknown[] = [];
+      const answers = [
+        () => refusal('forge-error', 'github.com answered 502.', null, 502),
+        () => body(),
+        () => refusal('already-in-progress', 'Already In progress.', { assignees: [] }),
+      ];
+      const { wrapper } = mountActions(
+        { task: makeTask(), me: 'alice', inActiveSprint: true },
+        {
+          [`POST ${TASK_URL}/start`]: route(bodies, () => (answers.shift() ?? body)()),
+          [`GET ${TASK_URL}`]: () => body({ status: 'in-progress' }),
+        },
+      );
+
+      for (let click = 0; click < 3; click += 1) {
+        await wrapper.get('[data-testid="action-start"]').trigger('click');
+        await flushPromises();
+      }
+
+      expect(bodies).toEqual([{}, {}, {}]);
+      expect(wrapper.get('[role="alert"]').text()).toContain('Already In progress.');
+    });
+
+    it('does not finish an interrupted Start that someone took meanwhile, even once released', async () => {
+      const bodies: unknown[] = [];
+      const answers = [
+        () => refusal('forge-error', 'github.com answered 502.', null, 502),
+        () => refusal('already-in-progress', 'Already In progress.', { assignees: [bob] }),
+        () => refusal('already-in-progress', 'Already In progress.', { assignees: [] }),
+      ];
+      const { wrapper } = mountActions(
+        { task: makeTask(), me: 'bob', inActiveSprint: true },
+        {
+          [`POST ${TASK_URL}/start`]: route(bodies, () => (answers.shift() ?? body)()),
+          [`GET ${TASK_URL}`]: () => body({ status: 'in-progress' }),
+        },
+      );
+
+      for (let click = 0; click < 3; click += 1) {
+        await wrapper.get('[data-testid="action-start"]').trigger('click');
+        await flushPromises();
+      }
+
+      expect(bodies).toEqual([{}, {}, {}]);
+      expect(wrapper.get('[role="alert"]').text()).toContain('Already In progress.');
+    });
+
     it('keeps a refused take-over in its dialog, locked while it runs', async () => {
       const write = held();
       const { wrapper } = mountActions(

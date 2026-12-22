@@ -15,7 +15,13 @@ import type {
   RepoBacklogBundle,
   RepoSprintBoardBundle,
 } from '../forge/forge-client.js';
-import { matches, toItem, type BacklogFilters, type BacklogItem } from './backlog-items.js';
+import {
+  isAvailable,
+  matches,
+  toItem,
+  type BacklogFilters,
+  type BacklogItem,
+} from './backlog-items.js';
 import { createReadinessSync } from './readiness-sync.js';
 import {
   REPO_RULES_FILE,
@@ -847,15 +853,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       return {
         sprint,
         team,
-        items: items
-          .filter(
-            (item) =>
-              item.milestone === milestone &&
-              item.status === 'todo' &&
-              item.assignee === null &&
-              !item.blocked,
-          )
-          .sort(compareBacklog),
+        items: items.filter((item) => isAvailable(item, milestone)).sort(compareBacklog),
         warnings,
       };
     },

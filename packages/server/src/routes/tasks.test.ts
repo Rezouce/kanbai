@@ -348,6 +348,20 @@ describe('workflow actions', () => {
     expect((await taskOf(takenOver)).assignee?.login).toBe('me');
   });
 
+  it('refuses to start a task already In progress with 409, unless alreadyStarted', async () => {
+    const api = await testApi();
+    await api.send('POST', `${TASKS}/1/start`, {});
+    const refused = await api.send('POST', `${TASKS}/1/start`, {});
+    expect(refused.status).toBe(409);
+    expect(await errorOf(refused)).toMatchObject({
+      code: 'already-in-progress',
+      details: { assignees: [{ login: 'me' }] },
+    });
+    const again = await api.send('POST', `${TASKS}/1/start`, { alreadyStarted: true });
+    expect(again.status).toBe(200);
+    expect((await taskOf(again)).status).toBe('in-progress');
+  });
+
   it('assigns the current user when keepAssignee finds nobody assigned', async () => {
     const api = await testApi();
     const started = await api.send('POST', `${TASKS}/1/start`, { keepAssignee: true });

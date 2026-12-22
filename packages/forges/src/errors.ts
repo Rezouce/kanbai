@@ -8,6 +8,7 @@ import {
   SprintAddAfterCreateError,
   SprintCloseIncompleteError,
   SprintStartIncompleteError,
+  StartNextIncompleteError,
   RefusalError,
   UserConfigError,
   type ForgeKind,
@@ -110,6 +111,10 @@ export function describeError(error: unknown): DescribedError | null {
       task,
       step,
     });
+  }
+  if (error instanceof StartNextIncompleteError) {
+    const { forge, host, status, task } = error;
+    return forgeError('start-incomplete', error.message, { forge, host, status, task });
   }
   if (error instanceof ForgeError) {
     // Forge error messages are written by the adapters, actionable and free of tokens.

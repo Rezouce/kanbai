@@ -1287,7 +1287,9 @@ describe('SprintCloseView', () => {
       await select(view, 'acme/api#12').setValue('in-progress');
       await flushPromises();
 
-      expect(sent).toEqual([{ action: 'start', body: { keepAssignee: true } }]);
+      expect(sent).toEqual([
+        { action: 'start', body: { keepAssignee: true, alreadyStarted: true } },
+      ]);
       const remaining = row(view, 'acme/api#12').get<HTMLInputElement>(
         '[data-testid="closing-remaining"]',
       );

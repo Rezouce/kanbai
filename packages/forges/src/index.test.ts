@@ -8,11 +8,13 @@ describe('@kanbai/forges', () => {
       'TokenError',
       'createForgeProvider',
       'createServices',
+      'createTokenProvider',
       'describeError',
       'fetchLatestRelease',
       'normalizeHost',
       'parseRepoUrl',
       'redactSecrets',
+      'tokenEnvVarName',
     ]);
   });
 

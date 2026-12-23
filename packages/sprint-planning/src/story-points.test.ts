@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStoryPoints } from './decimal.js';
+import { parseStoryPoints } from './story-points.js';
 
 const NOT_DECIMAL = [
   '0x10',

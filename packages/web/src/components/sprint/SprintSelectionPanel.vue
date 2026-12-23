@@ -5,7 +5,8 @@ import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import { useRepoNames } from '../../composables/useRepoNames.js';
 import { formatSp, taskPath } from '../task/task.js';
-import { averageCapacity, sprintTitle, type CapacityHistory, type StartWarning } from './sprint.js';
+import { type CapacityHistory, type StartWarning } from './sprint.js';
+import { averageCapacity, sprintTitle } from '@kanbai/sprint-planning';
 import type { SelectionEntry } from './useSprintStart.js';
 
 /**

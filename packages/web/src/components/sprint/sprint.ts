@@ -41,40 +41,6 @@ export type CapacityHistory = InferResponseType<ApiClient['api']['capacity']['$g
 /** `POST /api/sprints`: what the start wrote in each repository. */
 export type StartedSprint = InferResponseType<ApiClient['api']['sprints']['$post'], 201>;
 
-/**
- * The sprint name, title of the milestones of sprint N: `Sprint <N>`, `Sprint <N> · <team>` for
- * the sprints of a team.
- */
-export function sprintTitle(number: number, team: string | null = null): string {
-  return team === null ? `Sprint ${String(number)}` : `Sprint ${String(number)} · ${team}`;
-}
-
-/**
- * Why a backlog task cannot be selected for a sprint, empty when it can, from what the server
- * says of it: it must be Ready, have the estimate its type requires (`missingStoryPoints`), and
- * not be in the open sprint of another team. The server checks it again on preview.
- */
-export function selectionBlockers(
-  item: Pick<BacklogItem, 'ready' | 'readyReasons' | 'missingStoryPoints'> & {
-    readonly otherSprint?: string | null;
-  },
-): string[] {
-  const blockers: string[] = [];
-  if (item.otherSprint != null) {
-    blockers.push(
-      `The task is in ${item.otherSprint}, a sprint of another team that is still open.`,
-    );
-  }
-  if (!item.ready) {
-    if (item.readyReasons.length === 0) blockers.push('The task is not Ready for work.');
-    blockers.push(...item.readyReasons.map((reason) => reason.message));
-  }
-  if (item.missingStoryPoints) {
-    blockers.push('The task has no estimate, and its type requires story points.');
-  }
-  return blockers;
-}
-
 /** The task body of the sprint routes: `{ repo: { host, path }, number }`. */
 export function taskBody(item: {
   readonly repo: Pick<BacklogItem['repo'], 'host' | 'path'>;
@@ -89,11 +55,4 @@ export function sameTask(
   b: { readonly repo: { readonly host: string; readonly path: string }; readonly number: number },
 ): boolean {
   return a.number === b.number && repoKey(a.repo) === repoKey(b.repo);
-}
-
-/** Mean of the planned Done SP of the capacity history, null without a closed sprint. */
-export function averageCapacity(history: CapacityHistory['sprints']): number | null {
-  if (history.length === 0) return null;
-  const sum = history.reduce((total, sprint) => total + sprint.plannedDoneSp, 0);
-  return Math.round((sum / history.length) * 100) / 100;
 }

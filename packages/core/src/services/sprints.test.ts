@@ -1727,6 +1727,37 @@ describe('sprints of a team', () => {
     ]);
   });
 
+  it('without a team, names the teams whose sprints it hides when it shows no sprint', async () => {
+    const teamMilestones: FakeMilestoneSeed[] = [
+      { ...open(4), title: 'Sprint 4 · web' },
+      { ...closed(3), title: 'Sprint 3 · api' },
+    ];
+    const none = setup({ github: [shared([], teamMilestones)], repos: [API] });
+    const listed = await none.service.listSprints();
+    expect(listed.sprints).toEqual([]);
+    expect(listed.warnings).toEqual([
+      {
+        code: 'team-not-set',
+        teams: ['api', 'web'],
+        message:
+          'No team is set, and the followed repositories only have sprints of teams (`api`, `web`), so no sprint is shown. Pick your team on the Repositories screen or with `kanbai team <key>`.',
+      },
+    ]);
+    const board = await none.service.sprintBoard();
+    expect(board.ok && board.sprintWarnings.map((warning) => warning.code)).toEqual([
+      'team-not-set',
+    ]);
+
+    const withTeam = setup({ github: [shared([], teamMilestones)], repos: [API], team: 'web' });
+    expect((await withTeam.service.listSprints()).warnings).toEqual([]);
+
+    const withOwnSprint = setup({
+      github: [shared([], [...teamMilestones, closed(1)])],
+      repos: [API],
+    });
+    expect((await withOwnSprint.service.listSprints()).warnings).toEqual([]);
+  });
+
   it('starts a sprint of the team: its milestone, its start comments, its tasks only', async () => {
     const { github, service } = setup({
       github: [

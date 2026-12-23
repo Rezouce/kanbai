@@ -266,6 +266,45 @@ describe('getToken with glab', () => {
   });
 });
 
+describe('in Docker (KANBAI_DOCKER=1)', () => {
+  it('takes the KANBAI_TOKEN_<HOST> of the host', async () => {
+    const { execFile } = fakeExecFile({});
+    const provider = createTokenProvider({
+      execFile,
+      env: { KANBAI_DOCKER: '1', KANBAI_TOKEN_GITLAB_EXAMPLE_COM: GITLAB_TOKEN },
+    });
+
+    await expect(provider.getToken('gitlab', 'gitlab.example.com')).resolves.toBe(GITLAB_TOKEN);
+  });
+
+  it('runs no CLI without one, and says how to give the container a token', async () => {
+    const { execFile } = fakeExecFile({
+      'glab config get token --host gitlab.example.com': { stdout: GITLAB_TOKEN },
+    });
+    const provider = createTokenProvider({ execFile, env: { KANBAI_DOCKER: '1' } });
+
+    const error = await provider.getToken('gitlab', 'gitlab.example.com').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TokenError);
+    expect(error).toMatchObject({
+      code: 'no-token-variable',
+      forge: 'gitlab',
+      host: 'gitlab.example.com',
+      message:
+        'KanbAI runs in Docker and has no token for gitlab.example.com. On the host machine, run `glab auth login --hostname gitlab.example.com` then `kanbai repo add <url>` for a repository of gitlab.example.com, or set KANBAI_TOKEN_GITLAB_EXAMPLE_COM. Then run ./docker-up.sh again.',
+    });
+    expect(execFile).not.toHaveBeenCalled();
+  });
+
+  it('is off for another value', async () => {
+    const { execFile } = fakeExecFile({
+      'glab config get token --host gitlab.example.com': { stdout: GITLAB_TOKEN },
+    });
+    const provider = createTokenProvider({ execFile, env: { KANBAI_DOCKER: 'true' } });
+
+    await expect(provider.getToken('gitlab', 'gitlab.example.com')).resolves.toBe(GITLAB_TOKEN);
+  });
+});
+
 describe('env override', () => {
   it('names the variable after the host', () => {
     expect(tokenEnvVarName('github.com')).toBe('KANBAI_TOKEN_GITHUB_COM');

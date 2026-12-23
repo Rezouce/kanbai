@@ -36,6 +36,11 @@ const active = computed(
 );
 const repoWarnings = computed(() => body.value?.repoWarnings ?? []);
 const sprintWarnings = computed(() => body.value?.warnings ?? []);
+const sprintWarningsTitle = computed(() =>
+  sprintWarnings.value.every((warning) => warning.code === 'team-not-set')
+    ? ''
+    : 'The sprint milestones disagree.',
+);
 /** The sprint whose meeting report was copied last: the clipboard holds it. */
 const lastCopied = ref<number | null>(null);
 /** The sentence above the table that says why no row may copy. */
@@ -67,7 +72,7 @@ onMounted(() => void load());
     </div>
 
     <WarningList
-      title="The sprint milestones disagree."
+      :title="sprintWarningsTitle"
       :warnings="sprintWarnings"
       data-testid="sprint-warnings"
     />

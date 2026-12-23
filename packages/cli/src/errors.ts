@@ -28,6 +28,19 @@ export class UsageError extends Error {
   }
 }
 
+/** A service the command talks to does not answer, or answers something unexpected. Exit code 3. */
+export class CliError extends Error {
+  override readonly name = 'CliError';
+
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly details: unknown = null,
+  ) {
+    super(message);
+  }
+}
+
 interface CliFailure {
   readonly exitCode: ExitCode;
   readonly output: CliErrorOutput;
@@ -37,6 +50,9 @@ interface CliFailure {
 export function describeFailure(error: unknown): CliFailure {
   if (error instanceof UsageError) {
     return failure(EXIT_CODES.usage, error.code, error.message, error.details);
+  }
+  if (error instanceof CliError) {
+    return failure(EXIT_CODES.forge, error.code, error.message, error.details);
   }
   if (error instanceof CommanderError) {
     return failure(EXIT_CODES.usage, 'usage', error.message.replace(/^error: /, ''), null);

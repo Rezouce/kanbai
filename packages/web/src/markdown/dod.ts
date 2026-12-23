@@ -43,7 +43,7 @@ const LEADING_CHECKBOX = /^\[[ xX]\](?:[ \t]|$)/;
 /** The criteria as a plain Markdown list, one `- text` line each: their checked state is not shown. */
 export function formatDod(criteria: readonly DodCriterion[]): string {
   return criteria
-    .map(({ text }) => text.trim())
+    .map(({ text }) => oneLine(text))
     .map((text) => `- ${LEADING_CHECKBOX.test(text) ? '[ ] ' : ''}${text}`)
     .join('\n');
 }
@@ -131,9 +131,13 @@ function pairUnchangedLines(
  */
 export function dodEntries(criteria: readonly DodCriterion[]): string[] {
   return nonBlank(criteria).map(({ text, checked }) => {
-    const line = text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
-    return `- [${checked ? 'x' : ' '}] ${line}`;
+    return `- [${checked ? 'x' : ' '}] ${oneLine(text)}`;
   });
+}
+
+/** A criterion's text on one line, as both the forge and the Markdown mode write a criterion. */
+function oneLine(text: string): string {
+  return text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
 }
 
 function nonBlank(criteria: readonly DodCriterion[]): DodCriterion[] {

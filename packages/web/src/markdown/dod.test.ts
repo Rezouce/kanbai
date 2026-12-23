@@ -24,6 +24,12 @@ describe('Definition of Done helpers', () => {
     expect(parseDod(list).map((item) => item.text)).toEqual(texts);
   });
 
+  it('writes a criterion with line breaks on one line, in the list as for the API', () => {
+    const criteria = [{ text: 'Two\n  lines', checked: false }];
+    expect(formatDod(criteria)).toBe('- Two lines');
+    expect(dodEntries(criteria)).toEqual(['- [ ] Two lines']);
+  });
+
   it('reads list items written on the forge', () => {
     expect(
       parseDod('1. [X] Numbered\r\n+ Plain item\n  * [ ] Nested\nNo marker\n\u200B\n-'),

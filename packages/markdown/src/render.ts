@@ -19,12 +19,13 @@ const purify = DOMPurify(window);
  */
 const FORBIDDEN_TAGS = ['style', 'form', 'button', 'select', 'option', 'textarea', 'map', 'area'];
 
-/**
- * Classes the renderer writes itself. Any other class comes from the issue content, and would
- * apply the app's own utility classes to it (`fixed inset-0` covering the whole app).
+/*
+ * Classes the renderer writes itself: the language of a code block, and the classes of a task list
+ * and its checkboxes, dropped with them by `hideCheckboxes`. Any other class comes from the issue
+ * content, and would apply the app's own utility classes to it (`fixed inset-0` covering the whole
+ * app).
  */
 const LANGUAGE_CLASS = /^language-[\w+#.-]+$/;
-/** The classes of a task list and its checkboxes, dropped with them by `hideCheckboxes`. */
 const TASK_LIST_CLASS = /^task-list-(container|item|item-checkbox|item-label)$/;
 
 export interface RenderOptions {

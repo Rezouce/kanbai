@@ -410,6 +410,7 @@ describe('TaskActions', () => {
       ['assigned-to-someone-else', 409, { assignees: [bob] }],
       ['task-not-found', 404, null],
       ['invalid-rules', 422, null],
+      ['forge-mismatch', 422, null],
     ])(
       'does not finish an interrupted Start after a %s refusal, which wrote nothing',
       async (code, status, details) => {

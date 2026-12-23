@@ -53,12 +53,12 @@ export class ApiError extends Error {
 
   /**
    * A business refusal of the server (404, 409 or 422, as its `refusalStatus` answers them):
-   * nothing was written on the forge. A forge error (`forge-*`, `forge-not-found` is a 404 too)
-   * may come after a part of a write.
+   * nothing was written on the forge. `forge-not-found`, the one forge error answered with one of
+   * these statuses (404), is not one: a forge error may come after a part of a write.
    */
   get isRefusal(): boolean {
     const refusalStatus = this.status === 404 || this.status === 409 || this.status === 422;
-    return refusalStatus && !this.code.startsWith('forge-');
+    return refusalStatus && this.code !== 'forge-not-found';
   }
 
   /**

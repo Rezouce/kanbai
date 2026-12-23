@@ -227,6 +227,11 @@ describe('DodEditor', () => {
         ['[ ] Login works with SSO', '[x] Login works', '[ ] Docs updated', '[x] Tests pass'],
       ],
       [
+        'stays on one line only when a checked criterion is moved and duplicated',
+        ['- Docs updated\n- Tests pass\n- Tests pass'],
+        ['[ ] Docs updated', '[x] Tests pass', '[ ] Tests pass'],
+      ],
+      [
         'is not set by a checkbox typed in the text',
         ['- Login works\n- [x] Docs updated\n- Tests pass'],
         ['[x] Login works', '[ ] Docs updated', '[x] Tests pass'],

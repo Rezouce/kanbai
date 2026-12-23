@@ -450,6 +450,40 @@ describe('startNext', () => {
     await expect(service.startNext()).rejects.toBe(expired);
   });
 
+  it.each<[string, (forge: FakeForge, error: Error) => void]>([
+    [
+      'every read of the forge',
+      (forge, error) => {
+        for (const method of [
+          'listOpenIssues',
+          'readFile',
+          'listMilestones',
+          'getIssue',
+        ] as const) {
+          vi.spyOn(forge, method).mockRejectedValue(error);
+        }
+      },
+    ],
+    [
+      'the backlog of the repository holding the sprint',
+      (forge, error) => {
+        const listOpenIssues = forge.listOpenIssues.bind(forge);
+        vi.spyOn(forge, 'listOpenIssues').mockImplementation((path) =>
+          path === 'acme/api' ? Promise.reject(error) : listOpenIssues(path),
+        );
+      },
+    ],
+  ])('throws the forge error, not no-active-sprint, when %s fails', async (_, fail) => {
+    const { forge, service } = setup(sprintSeed(OPEN), [API, OTHER]);
+    const expired = new ForgeAuthError('Log in again.', {
+      forge: 'github',
+      host: 'github.com',
+      status: 401,
+    });
+    fail(forge, expired);
+    await expect(service.startNext()).rejects.toBe(expired);
+  });
+
   it('still throws a forge error when the repository answers again meanwhile', async () => {
     const { forge, service, labels } = setup(sprintSeed(OPEN));
     vi.spyOn(forge, 'listMilestones').mockRejectedValueOnce(

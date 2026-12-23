@@ -925,6 +925,12 @@ describe('kanbai start', () => {
       code: 'forge-auth',
       details: { login: 'gh auth login --hostname github.com' },
     });
+
+    // `kanbai list` warns about the same repository instead of failing.
+    const list = await run(['list'], { services: () => Promise.resolve(services) });
+    expect(list).toMatchObject({ code: 0 });
+    expect(list.stdout).toContain('No active sprint');
+    expect(list.stderr).toContain('warning: github.com/acme/api:');
   });
 
   it('exits 3 with start-incomplete, naming the task, when --next fails half way', async () => {
@@ -948,7 +954,7 @@ describe('kanbai start', () => {
       code: 'start-incomplete',
       details: { task: { repo: { path: 'acme/api' }, number: 1 } },
     });
-    expect(error.message).toContain('acme/api#1');
+    expect(error.message).toContain('kanbai start acme/api#1 --already-started');
   });
 
   it.each([

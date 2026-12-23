@@ -858,7 +858,7 @@ describe('TaskDetailView', () => {
       const { wrapper } = await mountView(makeTask());
 
       expect(wrapper.get('[data-testid="task-description"] strong').text()).toBe('SSO');
-      const criteria = wrapper.findAll('[data-testid="dod-criterion"]');
+      const criteria = wrapper.findAll('[data-testid="task-dod"] li');
       expect(criteria.map((c) => c.text())).toEqual(['SSO login works', 'A test covers it']);
       const dod = wrapper.get('[data-testid="task-dod"]');
       expect(dod.find('input, .line-through').exists()).toBe(false);
@@ -878,7 +878,7 @@ describe('TaskDetailView', () => {
         [`PATCH ${TASK_URL}`]: writeRoute(bodies, () =>
           makeTask({
             definitionOfDone: {
-              text: '',
+              text: '- [x] SSO login works\n- [ ] A test covers it\n- [ ] Documented',
               criteria: [
                 { text: 'SSO login works', checked: true },
                 { text: 'A test covers it', checked: false },
@@ -904,7 +904,7 @@ describe('TaskDetailView', () => {
           },
         },
       ]);
-      expect(wrapper.findAll('[data-testid="dod-criterion"]')).toHaveLength(3);
+      expect(wrapper.findAll('[data-testid="task-dod"] li')).toHaveLength(3);
     });
 
     it('turns every line of a Definition of Done that is not a checkbox list into a criterion', async () => {
@@ -919,10 +919,9 @@ describe('TaskDetailView', () => {
         { [`PATCH ${TASK_URL}`]: writeRoute(bodies, () => makeTask()) },
       );
       // The view shows the whole section, not only its checkboxes.
-      expect(wrapper.find('[data-testid="dod-criterion"]').exists()).toBe(false);
       const view = wrapper.get('[data-testid="task-dod"]');
-      expect(view.text()).toContain('Works in production.');
-      expect(view.text()).toContain('Tested');
+      expect(view.get('p').text()).toBe('Works in production.');
+      expect(view.findAll('li').map((item) => item.text())).toEqual(['Tested']);
       expect(view.find('input').exists()).toBe(false);
 
       await click(wrapper, '[data-testid="content-edit"]');
@@ -978,7 +977,7 @@ describe('TaskDetailView', () => {
           },
         }),
       );
-      expect(wrapper.findAll('[data-testid="dod-criterion"]')).toHaveLength(3);
+      expect(wrapper.findAll('[data-testid="task-dod"] li')).toHaveLength(3);
 
       await click(wrapper, '[data-testid="content-edit"]');
 

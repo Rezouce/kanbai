@@ -75,29 +75,11 @@ export function parseDod(markdown: string): DodCriterion[] {
 export function parseEditedDod(markdown: string, before: readonly DodCriterion[]): DodCriterion[] {
   const edited = parseDod(markdown).map(({ text }) => text);
   const opened = nonBlank(before).map(({ text, checked }) => ({ text: text.trim(), checked }));
-  const sources = new Map<number, number>();
-  const taken = new Set<number>();
-
-  // longest[i][j]: the most lines `edited` from i and `opened` from j have in common, in order.
-  const longest = Array.from({ length: edited.length + 1 }, () =>
-    new Array<number>(opened.length + 1).fill(0),
+  const sources = pairUnchangedLines(
+    edited,
+    opened.map(({ text }) => text),
   );
-  for (let i = edited.length - 1; i >= 0; i--) {
-    for (let j = opened.length - 1; j >= 0; j--) {
-      longest[i]![j] =
-        edited[i] === opened[j]!.text
-          ? longest[i + 1]![j + 1]! + 1
-          : Math.max(longest[i + 1]![j]!, longest[i]![j + 1]!);
-    }
-  }
-  for (let i = 0, j = 0; i < edited.length && j < opened.length;) {
-    if (edited[i] === opened[j]!.text) {
-      sources.set(i++, j);
-      taken.add(j++);
-    } else if (longest[i + 1]![j]! > longest[i]![j + 1]!) i++;
-    // On a tie, the opened criterion is the one changed: the edited line may still match the next.
-    else j++;
-  }
+  const taken = new Set(sources.values());
   edited.forEach((text, index) => {
     if (sources.has(index)) return;
     const place = opened.findIndex((source, at) => !taken.has(at) && source.text === text);
@@ -110,6 +92,35 @@ export function parseEditedDod(markdown: string, before: readonly DodCriterion[]
     text,
     checked: opened[sources.get(index) ?? -1]?.checked ?? false,
   }));
+}
+
+/**
+ * Pairs the lines of `after` with those of `before` that a line diff keeps unchanged: the most
+ * lines with the same text, in the same order. Maps the index of each paired line of `after` to
+ * the index of its line in `before`.
+ */
+function pairUnchangedLines(
+  after: readonly string[],
+  before: readonly string[],
+): Map<number, number> {
+  // common[i * width + j]: how many lines `after` from i and `before` from j keep, in order.
+  const width = before.length + 1;
+  const common = new Array<number>((after.length + 1) * width).fill(0);
+  const kept = (i: number, j: number): number => common[i * width + j] ?? 0;
+  for (let i = after.length - 1; i >= 0; i--) {
+    for (let j = before.length - 1; j >= 0; j--) {
+      common[i * width + j] =
+        after[i] === before[j] ? kept(i + 1, j + 1) + 1 : Math.max(kept(i + 1, j), kept(i, j + 1));
+    }
+  }
+  const pairs = new Map<number, number>();
+  for (let i = 0, j = 0; i < after.length && j < before.length;) {
+    if (after[i] === before[j]) pairs.set(i++, j++);
+    else if (kept(i + 1, j) > kept(i, j + 1)) i++;
+    // On a tie, the line of `before` is the one changed: the line of `after` may still match the next.
+    else j++;
+  }
+  return pairs;
 }
 
 /**

@@ -146,22 +146,7 @@ async function save(): Promise<void> {
         />
       </div>
       <h3 class="m-0 text-[13px] font-semibold text-text-secondary">Definition of Done</h3>
-      <ul
-        v-if="
-          task.definitionOfDone.criteria.length > 0 && isChecklist(task.definitionOfDone.text ?? '')
-        "
-        class="m-0 flex list-disc flex-col gap-1 pl-5 text-[13px]"
-        data-testid="task-dod"
-      >
-        <li
-          v-for="(criterion, index) in task.definitionOfDone.criteria"
-          :key="index"
-          data-testid="dod-criterion"
-        >
-          {{ criterion.text }}
-        </li>
-      </ul>
-      <div v-else-if="task.definitionOfDone.text !== null" data-testid="task-dod">
+      <div v-if="task.definitionOfDone.text !== null" data-testid="task-dod">
         <MarkdownView
           :source="task.definitionOfDone.text"
           :base-url="task.url"

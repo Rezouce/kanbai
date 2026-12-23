@@ -23,7 +23,9 @@ const FORBIDDEN_TAGS = ['style', 'form', 'button', 'select', 'option', 'textarea
  * Classes the renderer writes itself. Any other class comes from the issue content, and would
  * apply the app's own utility classes to it (`fixed inset-0` covering the whole app).
  */
-const OWN_CLASS = /^(language-[\w+#.-]+|task-list-(container|item|item-checkbox|item-label))$/;
+const LANGUAGE_CLASS = /^language-[\w+#.-]+$/;
+/** The classes of a task list and its checkboxes, dropped with them by `hideCheckboxes`. */
+const TASK_LIST_CLASS = /^task-list-(container|item|item-checkbox|item-label)$/;
 
 export interface RenderOptions {
   /**
@@ -50,7 +52,8 @@ export interface RenderOptions {
  * removes scripts, event handlers and `javascript:` URLs; classes and styles of the content are
  * removed too. Links open in a new tab, without access to this page (`rel="noopener noreferrer"`).
  * The only inputs kept are task list checkboxes, and they are disabled: ticking happens on the
- * forge or in the Markdown source.
+ * forge or in the Markdown source. With `hideCheckboxes`, they are removed too, with the task list
+ * classes.
  */
 export function renderMarkdown(source: string, options: RenderOptions = {}): string {
   const body = purify.sanitize(markdown.render(source), {
@@ -64,7 +67,8 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): str
   for (const element of body.querySelectorAll('[class]')) {
     const own = [...element.classList].filter(
       (name) =>
-        OWN_CLASS.test(name) && !(options.hideCheckboxes === true && name.startsWith('task-list-')),
+        LANGUAGE_CLASS.test(name) ||
+        (options.hideCheckboxes !== true && TASK_LIST_CLASS.test(name)),
     );
     if (own.length === 0) element.removeAttribute('class');
     else element.setAttribute('class', own.join(' '));

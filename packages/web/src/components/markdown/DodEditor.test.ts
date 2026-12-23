@@ -282,6 +282,30 @@ describe('DodEditor', () => {
       },
     );
 
+    it.each<[string, [string, boolean][], string[]]>([
+      [
+        'the checked one',
+        [
+          ['Tests pass', true],
+          ['Tests pass', false],
+        ],
+        ['[ ] All tests pass', '[ ] Tests pass'],
+      ],
+      [
+        'the unchecked one',
+        [
+          ['Tests pass', false],
+          ['Tests pass', true],
+        ],
+        ['[ ] All tests pass', '[x] Tests pass'],
+      ],
+    ])(
+      'stays on its own one of two criteria with the same text side by side, the first reworded: %s',
+      async (_, opened, expected) => {
+        expect(await typeInMarkdown(opened, '- All tests pass\n- Tests pass')).toEqual(expected);
+      },
+    );
+
     it('forgets a checked criterion removed from the list before the mode opens again', async () => {
       const { wrapper, state } = mountDod(criteria(...OPENED));
       const toggle = () => wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');

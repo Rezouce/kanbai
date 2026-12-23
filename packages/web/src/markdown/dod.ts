@@ -94,7 +94,8 @@ export function parseEditedDod(markdown: string, before: readonly DodCriterion[]
     if (edited[i] === opened[j]!.text) {
       sources.set(i++, j);
       taken.add(j++);
-    } else if (longest[i + 1]![j]! >= longest[i]![j + 1]!) i++;
+    } else if (longest[i + 1]![j]! > longest[i]![j + 1]!) i++;
+    // On a tie, the opened criterion is the one changed: the edited line may still match the next.
     else j++;
   }
   edited.forEach((text, index) => {

@@ -955,6 +955,7 @@ describe('kanbai start', () => {
       details: { task: { repo: { path: 'acme/api' }, number: 1 } },
     });
     expect(error.message).toContain('kanbai start acme/api#1 --already-started');
+    expect(error.message).toContain('The forge answered: github.com answered 502.');
   });
 
   it.each([

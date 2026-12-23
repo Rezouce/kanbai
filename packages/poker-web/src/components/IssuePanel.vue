@@ -65,7 +65,10 @@ const description = computed(() =>
 const definitionOfDone = computed(() =>
   details.value?.definitionOfDone == null
     ? ''
-    : renderMarkdown(details.value.definitionOfDone, { baseUrl: details.value.url }),
+    : renderMarkdown(details.value.definitionOfDone, {
+        baseUrl: details.value.url,
+        hideCheckboxes: true,
+      }),
 );
 
 watch(
@@ -248,7 +251,7 @@ async function save() {
         />
       </label>
       <label class="text-[11px] font-medium text-text-secondary">
-        Definition of Done: one criterion per line, <code>- [x]</code> keeps it ticked
+        Definition of Done (Markdown): one criterion per line
         <textarea
           v-model="draft.definitionOfDone"
           rows="5"

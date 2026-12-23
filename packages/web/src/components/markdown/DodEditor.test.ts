@@ -181,23 +181,19 @@ describe('DodEditor', () => {
 
     it.each<[string, string[], string[]]>([
       [
-        'follows a new wording',
-        ['- The LOGIN works with SSO\n- Docs are updated\n- Tests pass'],
-        ['[x] The LOGIN works with SSO', '[ ] Docs are updated', '[x] Tests pass'],
+        'stays on a criterion moved, and on those around a line added and a line removed',
+        ['- Logs written\n- Tests pass\n- Login works'],
+        ['[ ] Logs written', '[x] Tests pass', '[x] Login works'],
       ],
       [
-        'stays on a criterion completed with many words, or with a typo fixed',
-        ['- Loggin works with SSO on GitHub and GitLab\n- Docs updated\n- Tests pas'],
-        ['[x] Loggin works with SSO on GitHub and GitLab', '[ ] Docs updated', '[x] Tests pas'],
+        'is lost by a criterion reworded, even slightly',
+        ['- The LOGIN works with SSO\n- Docs updated\n- Tests pas'],
+        ['[ ] The LOGIN works with SSO', '[ ] Docs updated', '[ ] Tests pas'],
       ],
       [
-        'goes to the closest of two new wordings',
-        ['- Login works or does it, on GitHub and GitLab\n- Login works fine\n- Tests pass'],
-        [
-          '[ ] Login works or does it, on GitHub and GitLab',
-          '[x] Login works fine',
-          '[x] Tests pass',
-        ],
+        'does not go to an unrelated criterion typed in place of a checked one',
+        ['- The API is documented\n- Docs updated\n- Tests pass'],
+        ['[ ] The API is documented', '[ ] Docs updated', '[x] Tests pass'],
       ],
       [
         'comes back when a deletion is undone',
@@ -205,18 +201,12 @@ describe('DodEditor', () => {
         ['[x] Login works', '[ ] Docs updated', '[x] Tests pass'],
       ],
       [
-        'stays on the criteria around a line added and a line removed',
-        ['- Logs written\n- Login works\n- Tests pass'],
-        ['[ ] Logs written', '[x] Login works', '[x] Tests pass'],
-      ],
-      [
-        'follows a criterion reworded, then cut and pasted at the end',
+        'comes back when a reworded criterion gets its text back',
         [
           '- Login works with SSO\n- Docs updated\n- Tests pass',
-          '- Docs updated\n- Tests pass',
-          '- Docs updated\n- Tests pass\n- Login works with SSO',
+          '- Login works\n- Docs updated\n- Tests pass',
         ],
-        ['[ ] Docs updated', '[x] Tests pass', '[x] Login works with SSO'],
+        ['[x] Login works', '[ ] Docs updated', '[x] Tests pass'],
       ],
       [
         'follows a criterion cut, then pasted over another one',
@@ -230,21 +220,6 @@ describe('DodEditor', () => {
           '- Audit log\n- Docs updated\n- Tests pass\n- Login works',
         ],
         ['[ ] Audit log', '[ ] Docs updated', '[x] Tests pass', '[x] Login works'],
-      ],
-      [
-        'does not go to an unrelated criterion typed in place of a checked one',
-        ['- Login works\n- Docs updated\n- ', '- Login works\n- Docs updated\n- Changelog'],
-        ['[x] Login works', '[ ] Docs updated', '[ ] Changelog'],
-      ],
-      [
-        'does not go to another criterion with some letters in common',
-        ['- Logs written\n- Docs updated\n- Tests pass'],
-        ['[ ] Logs written', '[ ] Docs updated', '[x] Tests pass'],
-      ],
-      [
-        'goes to the new wording, not to the new line pasted with it',
-        ['- Changelog\n- Login works with SSO\n- Docs updated\n- Tests pass'],
-        ['[ ] Changelog', '[x] Login works with SSO', '[ ] Docs updated', '[x] Tests pass'],
       ],
       [
         'does not go to a variant added next to its criterion',
@@ -262,19 +237,24 @@ describe('DodEditor', () => {
 
     it.each<[string, string, string[]]>([
       [
-        'the first one reworded',
+        'the checked one reworded',
         '- API\n- All tests pass\n- Web\n- Tests pass',
-        ['[ ] API', '[x] All tests pass', '[ ] Web', '[ ] Tests pass'],
+        ['[ ] API', '[ ] All tests pass', '[ ] Web', '[ ] Tests pass'],
       ],
       [
-        'the last one reworded',
+        'the unchecked one reworded',
         '- API\n- Tests pass\n- Web\n- All tests pass',
         ['[ ] API', '[x] Tests pass', '[ ] Web', '[ ] All tests pass'],
       ],
       [
-        'lines added above',
-        '- General\n- Docs\n- API\n- Tests pass\n- Web\n- Tests pass',
-        ['[ ] General', '[ ] Docs', '[ ] API', '[x] Tests pass', '[ ] Web', '[ ] Tests pass'],
+        'the checked one deleted, and a line added at the end',
+        '- API\n- Web\n- Tests pass\n- Changelog',
+        ['[ ] API', '[ ] Web', '[ ] Tests pass', '[ ] Changelog'],
+      ],
+      [
+        'the unchecked one deleted',
+        '- API\n- Tests pass\n- Web',
+        ['[ ] API', '[x] Tests pass', '[ ] Web'],
       ],
       [
         'lines added above and below',

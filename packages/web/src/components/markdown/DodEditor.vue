@@ -9,7 +9,7 @@ import MarkdownEditor from './MarkdownEditor.vue';
  * Edits the criteria of a Definition of Done: add, remove, reorder, edit their text. A criterion
  * checked on the forge stays checked when it moves or its text changes, but nothing shows it. "Edit
  * as Markdown" switches to a plain `- text` list in a `MarkdownEditor`, read back into criteria as
- * it is typed: a criterion whose text is replaced by another one is then a new one, not checked.
+ * it is typed: there a criterion keeps its checked state only while its text is unchanged.
  * Map the value with `dodEntries` for the API.
  */
 const model = defineModel<DodCriterion[]>({ required: true });

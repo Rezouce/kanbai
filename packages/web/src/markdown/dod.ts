@@ -66,76 +66,49 @@ export function parseDod(markdown: string): DodCriterion[] {
 
 /**
  * Reads back a `formatDod` list edited as text. The list does not show which criteria are checked
- * on the forge, so each one gets that state from the criterion of `before`, the list as it was
- * opened, that it is the same as or a new wording of. Any other one is new, and not checked.
+ * on the forge, so each line gets that state from the criterion of `before`, the list as it was
+ * opened, that has the same text. Lines are paired in order first, the longest run of unchanged
+ * lines (a line diff), so that among criteria with the same text each keeps its own state; a line
+ * moved out of that order is then paired with an unpaired criterion of the same text. Any other
+ * line, a reworded criterion included, is new and not checked.
  */
 export function parseEditedDod(markdown: string, before: readonly DodCriterion[]): DodCriterion[] {
-  const edited = parseDod(markdown);
+  const edited = parseDod(markdown).map(({ text }) => text);
   const opened = nonBlank(before).map(({ text, checked }) => ({ text: text.trim(), checked }));
   const sources = new Map<number, number>();
   const taken = new Set<number>();
-  const pair = (index: number, place: number): void => {
-    if (sources.has(index) || taken.has(place)) return;
+
+  // longest[i][j]: the most lines `edited` from i and `opened` from j have in common, in order.
+  const longest = Array.from({ length: edited.length + 1 }, () =>
+    new Array<number>(opened.length + 1).fill(0),
+  );
+  for (let i = edited.length - 1; i >= 0; i--) {
+    for (let j = opened.length - 1; j >= 0; j--) {
+      longest[i]![j] =
+        edited[i] === opened[j]!.text
+          ? longest[i + 1]![j + 1]! + 1
+          : Math.max(longest[i + 1]![j]!, longest[i]![j + 1]!);
+    }
+  }
+  for (let i = 0, j = 0; i < edited.length && j < opened.length;) {
+    if (edited[i] === opened[j]!.text) {
+      sources.set(i++, j);
+      taken.add(j++);
+    } else if (longest[i + 1]![j]! >= longest[i]![j + 1]!) i++;
+    else j++;
+  }
+  edited.forEach((text, index) => {
+    if (sources.has(index)) return;
+    const place = opened.findIndex((source, at) => !taken.has(at) && source.text === text);
+    if (place < 0) return;
     sources.set(index, place);
     taken.add(place);
-  };
-  const isSame = (index: number, place: number): boolean =>
-    edited[index] !== undefined && edited[index].text === opened[place]?.text;
+  });
 
-  const pairUnchangedEnds = (): void => {
-    for (let i = 0; isSame(i, i); i++) pair(i, i);
-    for (let i = 1; isSame(edited.length - i, opened.length - i); i++) {
-      pair(edited.length - i, opened.length - i);
-    }
-  };
-
-  pairUnchangedEnds();
-  edited
-    .flatMap(({ text }, index) =>
-      opened.map((source, place) => ({ index, place, closeness: closeness(text, source.text) })),
-    )
-    .filter((candidate) => candidate.closeness > 0)
-    .sort((a, b) => b.closeness - a.closeness)
-    .forEach(({ index, place }) => pair(index, place));
-
-  return edited.map(({ text }, index) => ({
+  return edited.map((text, index) => ({
     text,
     checked: opened[sources.get(index) ?? -1]?.checked ?? false,
   }));
-}
-
-/**
- * How close two wordings of a criterion are, 0 for two different criteria: those that share less
- * than half of the words of the shorter one. Words added to a criterion do not make it another one.
- */
-function closeness(a: string, b: string): number {
-  if (a === b) return Number.MAX_VALUE;
-  const [shorter, longer] = [words(a), words(b)].sort((x, y) => x.length - y.length);
-  if (shorter === undefined || longer === undefined || shorter.length === 0) return 0;
-  const shared = shorter.filter((word) => longer.some((other) => isSameWord(word, other))).length;
-  return shared * 2 < shorter.length ? 0 : shared / shorter.length + similarity(a, b);
-}
-
-function words(text: string): string[] {
-  return [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
-}
-
-/** The same word, or one with a typo fixed or another ending. */
-function isSameWord(a: string, b: string): boolean {
-  return a === b || similarity(a, b) > 0.6;
-}
-
-/** Share of the pairs of letters two texts have in common (Dice coefficient), case ignored. */
-function similarity(a: string, b: string): number {
-  const left = letterPairs(a);
-  const right = letterPairs(b);
-  const common = [...left].filter((pair) => right.has(pair)).length;
-  return left.size + right.size === 0 ? 0 : (2 * common) / (left.size + right.size);
-}
-
-function letterPairs(text: string): Set<string> {
-  const letters = [...text.toLowerCase()];
-  return new Set(letters.slice(1).map((letter, index) => `${letters[index]}${letter}`));
 }
 
 /**

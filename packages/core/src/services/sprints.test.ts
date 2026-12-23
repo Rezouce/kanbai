@@ -123,6 +123,7 @@ function setup(options: SetupOptions = {}) {
       closedOn: null,
       plannedDoneSp,
       notPlannedDoneSp: 0,
+      figures: null,
     })),
     warnings: [],
   });

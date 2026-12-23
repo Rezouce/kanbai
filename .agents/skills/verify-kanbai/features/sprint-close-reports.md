@@ -19,6 +19,9 @@ show each one's tasks and its meeting report.
 - `close-hours` lets the user correct tracked hours. The meeting report uses the saved value.
 - `close-confirm` closes the sprint after confirmation (`confirm-trigger`, `Close sprint`) and lands on the backlog with a notice.
 - `reports-list` lists sprints with state, dates, planned and done SP.
+- `reports-trends` charts the velocity, the Not planned share and the estimate gap of the last 8 closed
+  sprints above the list (`sprint-trends`), with the same figures in `trends-table`. With one closed
+  sprint only the table shows, with none a sentence (`trends-message`).
 - `report-sprint` shows a closed sprint's tasks and comments (`/reports/<n>`).
 - `report-meeting` shows the meeting report, sortable, with Copy for Confluence (`/reports/<n>/report`).
 

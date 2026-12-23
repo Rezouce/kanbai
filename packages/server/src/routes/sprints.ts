@@ -8,6 +8,7 @@ import {
   successBody,
   type MeetingReportFilters,
   type SprintCloseRequest,
+  type SprintTrends,
   type SprintsWithTotalsResult,
   type TaskRef,
 } from '@kanbai/core';
@@ -65,7 +66,10 @@ const closeBody = z.strictObject({
 
 const activeQuery = z.strictObject(taskFilterShape);
 
-/** `?totals=true` adds the story points totals of each sprint, read from its meeting report. */
+/**
+ * `?totals=true` adds the story points totals of each sprint, read from its meeting report, and the
+ * trends of the last closed ones.
+ */
 const listQuery = z.strictObject({ totals: optionalBooleanFlag });
 
 /** An empty `type` or `assignee` stands for "none": `?assignee=` keeps the unassigned tasks. */
@@ -113,15 +117,20 @@ export function sprintRoutes(services: Services) {
 
   return new Hono()
     .get('/', validate('query', listQuery), async (c) => {
-      let read: SprintsWithTotalsResult;
+      let read: Omit<SprintsWithTotalsResult, 'trends'> & { trends: SprintTrends | null };
       if (c.req.valid('query').totals) {
         read = await sprints.listSprintsWithTotals();
       } else {
         const list = await sprints.listSprints();
-        read = { ...list, sprints: list.sprints.map((sprint) => ({ ...sprint, totals: null })) };
+        read = {
+          ...list,
+          sprints: list.sprints.map((sprint) => ({ ...sprint, totals: null })),
+          trends: null,
+        };
       }
       return c.json({
         sprints: read.sprints,
+        trends: read.trends,
         activeSprint: activeSprintOf(read.sprints)?.number ?? null,
         warnings: read.warnings,
         repoWarnings: read.repoWarnings,
@@ -225,7 +234,7 @@ async function reportFilters(
   };
 }
 
-/** `/api/capacity`: Done SP of the last closed sprints, planned and Not planned apart. */
+/** `/api/capacity`: capacity and figures of the last closed sprints. */
 export function capacityRoutes(services: Services) {
   return new Hono().get('/', async (c) => c.json(await services.sprints.capacityHistory()));
 }

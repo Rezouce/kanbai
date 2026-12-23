@@ -2,7 +2,7 @@
 import { ref } from 'vue';
 import { useApi } from '../../composables/useApi.js';
 import {
-  dodForEdit,
+  dodEntries,
   isChecklist,
   parseDod,
   sameCriteria,
@@ -65,7 +65,7 @@ async function save(): Promise<void> {
   } = {};
   if (description.value !== base.description) json.description = description.value;
   if (!sameCriteria(criteria.value, initialCriteria)) {
-    json.definitionOfDone = dodForEdit(criteria.value);
+    json.definitionOfDone = dodEntries(criteria.value);
   }
   if (Object.keys(json).length === 0) {
     editing.value = false;
@@ -109,10 +109,10 @@ async function save(): Promise<void> {
           class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
           data-testid="dod-rewrite-warning"
         >
-          This Definition of Done is not only a checkbox list. Each of its lines is a criterion
-          below; changing them saves the section as a checkbox list.
+          On the forge, this Definition of Done is not only a checkbox list. Each of its lines is a
+          criterion below; changing them saves the section as a checkbox list.
         </p>
-        <DodEditor v-model="criteria" checkable />
+        <DodEditor v-model="criteria" />
       </div>
       <ErrorBanner v-if="error" :error="error" title="Not saved." />
       <div class="flex justify-end gap-2">
@@ -146,38 +146,13 @@ async function save(): Promise<void> {
         />
       </div>
       <h3 class="m-0 text-[13px] font-semibold text-text-secondary">Definition of Done</h3>
-      <ul
-        v-if="
-          task.definitionOfDone.criteria.length > 0 && isChecklist(task.definitionOfDone.text ?? '')
-        "
-        class="m-0 flex list-none flex-col gap-1 p-0"
-        data-testid="task-dod"
-      >
-        <li
-          v-for="(criterion, index) in task.definitionOfDone.criteria"
-          :key="index"
-          class="flex items-start gap-2 text-[13px]"
-          data-testid="dod-criterion"
-          :data-checked="criterion.checked"
-        >
-          <input
-            type="checkbox"
-            :checked="criterion.checked"
-            disabled
-            class="mt-0.5 size-4 flex-none accent-accent"
-            :aria-label="`${criterion.text}: ${criterion.checked ? 'done' : 'not done'}`"
-          />
-          <span :class="criterion.checked ? 'text-text-secondary line-through' : ''">
-            {{ criterion.text }}
-          </span>
-        </li>
-      </ul>
-      <div v-else-if="task.definitionOfDone.text !== null" data-testid="task-dod">
+      <div v-if="task.definitionOfDone.text !== null" data-testid="task-dod">
         <MarkdownView
           :source="task.definitionOfDone.text"
           :base-url="task.url"
           :uploads-url="task.uploadsUrl ?? undefined"
           empty-text="No criteria."
+          hide-checkboxes
         />
       </div>
       <p v-else class="m-0 text-[13px] text-warning-text" data-testid="task-dod-missing">

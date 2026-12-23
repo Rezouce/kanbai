@@ -92,10 +92,12 @@ export function formatReviews(items: readonly PendingReview[]): string {
 
 /** Rows of cells, columns padded to their widest cell; the last column is not padded. */
 export function table(rows: readonly (readonly string[])[]): string {
-  const widths = rows.reduce<number[]>(
-    (max, row) => row.map((cell, column) => Math.max(max[column] ?? 0, cell.length)),
-    [],
-  );
+  const widths: number[] = [];
+  for (const row of rows) {
+    for (const [column, cell] of row.entries()) {
+      widths[column] = Math.max(widths[column] ?? 0, cell.length);
+    }
+  }
   return rows
     .map(
       (row) =>
@@ -134,7 +136,7 @@ function flags(item: BacklogItem): string {
   return list.length === 0 ? '-' : list.join(',');
 }
 
-/** Title, status, labels, description, Definition of Done as a checklist, comments. */
+/** Title, status, labels, description, Definition of Done as a list, comments. */
 export function formatTask(task: TaskDetail): string {
   const lines: string[] = [];
   lines.push(`${task.ref} · ${task.title}`, task.url, '');
@@ -178,7 +180,7 @@ export function formatTask(task: TaskDetail): string {
   lines.push('', '## Definition of Done', '');
   if (task.definitionOfDone.criteria.length > 0) {
     for (const criterion of task.definitionOfDone.criteria) {
-      lines.push(`- [${criterion.checked ? 'x' : ' '}] ${criterion.text}`);
+      lines.push(`- ${criterion.text}`);
     }
   } else {
     lines.push(task.definitionOfDone.text ?? '- (missing)');

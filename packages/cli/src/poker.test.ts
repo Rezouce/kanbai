@@ -551,7 +551,8 @@ describe('kanbai poker', () => {
 
     expect(code).toBe(0);
     expect(stdout).toContain('acme/api#1 Export the report');
-    expect(stdout).toContain('- [ ] The report exports as PDF');
+    expect(stdout).toContain('- The report exports as PDF\n- A test covers the export');
+    expect(stdout).not.toContain('[ ]');
     expect(stdout).toContain('Next: kanbai poker vote <card> --round');
   });
 });

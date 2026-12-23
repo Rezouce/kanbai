@@ -259,6 +259,20 @@ test.describe('closed sprints', () => {
     await expect(sprint1.getByTestId('sprint-not-planned-sp')).toHaveCount(0);
   });
 
+  test('the sprint list shows the trends of the closed sprints', async ({ page }) => {
+    await page.goto('/reports');
+    const velocity = page.getByTestId('trend-velocity').getByTestId('trend-value');
+    await expect(velocity).toHaveText(['5', '5']);
+    const share = page.getByTestId('trend-not-planned').getByTestId('trend-value');
+    await expect(share).toHaveText(['0', '40']);
+
+    const row = page.getByTestId('trend-row-2');
+    await expect(row).toBeHidden();
+    await page.getByTestId('trends-details').locator('summary').press('Enter');
+    await expect(row).toBeVisible();
+    await expect(row).toContainText('40 %');
+  });
+
   test('the meeting report sorts by a column, and copies for Confluence in that order', async ({
     page,
     context,

@@ -4,7 +4,7 @@ import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useTeam } from '../../composables/useTeam.js';
 import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
-import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
+import { dodEntries, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
 import {
@@ -220,7 +220,7 @@ async function submit(): Promise<void> {
     type: type.value,
     priority: priority.value,
     description: description.value,
-    definitionOfDone: dodForCreation(dod.value),
+    definitionOfDone: dodEntries(dod.value),
     ...(points === null ? {} : { storyPoints: points }),
     ...(teams.value === null || team.value === '' ? {} : { team: team.value }),
     ...(assignee.value.trim() === '' ? {} : { assignee: assignee.value.trim().replace(/^@/, '') }),

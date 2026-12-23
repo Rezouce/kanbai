@@ -21,6 +21,15 @@ describe('MarkdownView', () => {
     ]);
   });
 
+  it('shows a task list as a plain list with `hideCheckboxes`', () => {
+    const wrapper = mount(MarkdownView, {
+      props: { source: 'Intro\n\n- [x] Tested\n- [ ] Documented', hideCheckboxes: true },
+    });
+
+    expect(wrapper.findAll('li').map((item) => item.text())).toEqual(['Tested', 'Documented']);
+    expect(wrapper.find('input, [class^="task-list"]').exists()).toBe(false);
+  });
+
   it('shows the empty text for a blank source', () => {
     const wrapper = mount(MarkdownView, {
       props: { source: ' \n\u200B', emptyText: 'No description.' },

@@ -96,6 +96,16 @@ describe('IssuePanel', () => {
     expect(panel.text()).toContain('Tested');
   });
 
+  it('shows the Definition of Done as a plain list, without its checkboxes', () => {
+    const { panel } = mountPanel(
+      loaded({ ...ISSUE, definitionOfDone: '- [x] Tested\n- [ ] Documented' }),
+    );
+
+    const dod = panel.findAll('.markdown')[1]!;
+    expect(dod.findAll('li').map((item) => item.text())).toEqual(['Tested', 'Documented']);
+    expect(dod.find('input').exists()).toBe(false);
+  });
+
   it('focuses the title on edit and returns focus on Escape', async () => {
     const { panel, requests } = mountPanel(loaded(ISSUE));
     expect(panel.get('a[target="_blank"]').text()).toContain('(new tab)');

@@ -41,6 +41,8 @@ const props = withDefaults(
     uploadsUrl?: string | undefined;
     /** Repository the text belongs to, where files go. Left out: no files. */
     repo?: RepoRef | undefined;
+    /** The preview shows task lists as plain lists. */
+    hideCheckboxes?: boolean;
   }>(),
   {
     placeholder: '',
@@ -313,6 +315,7 @@ function onPaste(event: ClipboardEvent): void {
         :source="model"
         :base-url="baseUrl"
         :uploads-url="previewUploadsUrl"
+        :hide-checkboxes="hideCheckboxes"
         empty-text="Nothing to preview."
       />
     </div>

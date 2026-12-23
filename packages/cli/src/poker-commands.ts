@@ -484,6 +484,9 @@ function formatState(output: PokerStateOutput): string {
   return `${lines.join('\n')}\n`;
 }
 
+/** The checkbox of a task list item, which the text output leaves out as `kanbai get` does. */
+const TASK_CHECKBOX = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+)\[[ xX]\][ \t]+/gm;
+
 function formatTask(output: PokerTaskOutput): string {
   const lines: string[] = [];
   if (output.task === null) {
@@ -498,7 +501,11 @@ function formatTask(output: PokerTaskOutput): string {
     );
     if (details !== null) {
       lines.push('', 'Description:', details.description.trim() || '(empty)');
-      lines.push('', 'Definition of Done:', details.definitionOfDone?.trim() ?? '(none)');
+      lines.push(
+        '',
+        'Definition of Done:',
+        details.definitionOfDone?.trim().replace(TASK_CHECKBOX, '$1') ?? '(none)',
+      );
     } else if (output.detailsError !== null) {
       lines.push('', `Issue not read: ${output.detailsError}`);
     }

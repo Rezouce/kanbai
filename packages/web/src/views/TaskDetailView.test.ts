@@ -854,16 +854,14 @@ describe('TaskDetailView', () => {
       );
     });
 
-    it('renders the description and the criteria with their checked state', async () => {
+    it('renders the description, and the criteria as a plain list', async () => {
       const { wrapper } = await mountView(makeTask());
 
       expect(wrapper.get('[data-testid="task-description"] strong').text()).toBe('SSO');
-      const criteria = wrapper.findAll('[data-testid="dod-criterion"]');
-      expect(criteria.map((c) => [c.text(), c.attributes('data-checked')])).toEqual([
-        ['SSO login works', 'true'],
-        ['A test covers it', 'false'],
-      ]);
-      expect(criteria[0]?.get('input').element.checked).toBe(true);
+      const criteria = wrapper.findAll('[data-testid="task-dod"] li');
+      expect(criteria.map((c) => c.text())).toEqual(['SSO login works', 'A test covers it']);
+      const dod = wrapper.get('[data-testid="task-dod"]');
+      expect(dod.find('input, .line-through').exists()).toBe(false);
     });
 
     it('says when the issue has no Definition of Done section', async () => {
@@ -880,7 +878,7 @@ describe('TaskDetailView', () => {
         [`PATCH ${TASK_URL}`]: writeRoute(bodies, () =>
           makeTask({
             definitionOfDone: {
-              text: '',
+              text: '- [x] SSO login works\n- [ ] A test covers it\n- [ ] Documented',
               criteria: [
                 { text: 'SSO login works', checked: true },
                 { text: 'A test covers it', checked: false },
@@ -906,7 +904,7 @@ describe('TaskDetailView', () => {
           },
         },
       ]);
-      expect(wrapper.findAll('[data-testid="dod-criterion"]')).toHaveLength(3);
+      expect(wrapper.findAll('[data-testid="task-dod"] li')).toHaveLength(3);
     });
 
     it('turns every line of a Definition of Done that is not a checkbox list into a criterion', async () => {
@@ -921,10 +919,10 @@ describe('TaskDetailView', () => {
         { [`PATCH ${TASK_URL}`]: writeRoute(bodies, () => makeTask()) },
       );
       // The view shows the whole section, not only its checkboxes.
-      expect(wrapper.find('[data-testid="dod-criterion"]').exists()).toBe(false);
       const view = wrapper.get('[data-testid="task-dod"]');
-      expect(view.text()).toContain('Works in production.');
-      expect(view.text()).toContain('Tested');
+      expect(view.get('p').text()).toBe('Works in production.');
+      expect(view.findAll('li').map((item) => item.text())).toEqual(['Tested']);
+      expect(view.find('input').exists()).toBe(false);
 
       await click(wrapper, '[data-testid="content-edit"]');
       expect(wrapper.find('[data-testid="dod-rewrite-warning"]').exists()).toBe(true);
@@ -979,7 +977,7 @@ describe('TaskDetailView', () => {
           },
         }),
       );
-      expect(wrapper.findAll('[data-testid="dod-criterion"]')).toHaveLength(3);
+      expect(wrapper.findAll('[data-testid="task-dod"] li')).toHaveLength(3);
 
       await click(wrapper, '[data-testid="content-edit"]');
 
@@ -994,6 +992,38 @@ describe('TaskDetailView', () => {
 
       expect(api.requests).not.toContain(`PATCH ${TASK_URL}`);
       expect(wrapper.find('[data-testid="task-description"]').exists()).toBe(true);
+    });
+
+    it('edits as Markdown without the ticks, and still sends them', async () => {
+      const bodies: unknown[] = [];
+      const { wrapper, api } = await mountView(makeTask(), {
+        [`PATCH ${TASK_URL}`]: writeRoute(bodies, () => makeTask()),
+      });
+      const editor = '[data-testid="dod-editor"] [data-testid="markdown-input"]';
+
+      await click(wrapper, '[data-testid="content-edit"]');
+      await click(wrapper, '[data-testid="dod-raw-toggle"]');
+      expect(wrapper.get<HTMLTextAreaElement>(editor).element.value).toBe(
+        '- SSO login works\n- A test covers it',
+      );
+      await wrapper.get(editor).setValue('- SSO login\n- A test covers it');
+      await wrapper.get(editor).setValue('- SSO login works\n- A test covers it');
+      await click(wrapper, '[data-testid="content-save"]');
+      expect(api.requests).not.toContain(`PATCH ${TASK_URL}`);
+
+      await click(wrapper, '[data-testid="content-edit"]');
+      await click(wrapper, '[data-testid="dod-raw-toggle"]');
+      await wrapper.get(editor).setValue('- SSO login works\n- Two tests cover it');
+      await click(wrapper, '[data-testid="content-save"]');
+      expect(bodies).toEqual([
+        {
+          definitionOfDone: ['- [x] SSO login works', '- [ ] Two tests cover it'],
+          base: {
+            description: 'Users cannot log in with **SSO**.',
+            definitionOfDone: '- [x] SSO login works\n- [ ] A test covers it',
+          },
+        },
+      ]);
     });
 
     it('keeps the editors open on a dod-required refusal', async () => {

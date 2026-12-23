@@ -19,11 +19,14 @@ const purify = DOMPurify(window);
  */
 const FORBIDDEN_TAGS = ['style', 'form', 'button', 'select', 'option', 'textarea', 'map', 'area'];
 
-/**
- * Classes the renderer writes itself. Any other class comes from the issue content, and would
- * apply the app's own utility classes to it (`fixed inset-0` covering the whole app).
+/*
+ * Classes the renderer writes itself: the language of a code block, and the classes of a task list
+ * and its checkboxes, dropped with them by `hideCheckboxes`. Any other class comes from the issue
+ * content, and would apply the app's own utility classes to it (`fixed inset-0` covering the whole
+ * app).
  */
-const OWN_CLASS = /^(language-[\w+#.-]+|task-list-(container|item|item-checkbox|item-label))$/;
+const LANGUAGE_CLASS = /^language-[\w+#.-]+$/;
+const TASK_LIST_CLASS = /^task-list-(container|item|item-checkbox|item-label)$/;
 
 export interface RenderOptions {
   /**
@@ -41,6 +44,8 @@ export interface RenderOptions {
    * project-path URL `baseUrl` gives answers 404 for new uploads, so this one wins when given.
    */
   readonly uploadsUrl?: string | undefined;
+  /** Leaves checkboxes out, and shows task lists as plain lists: a Definition of Done. */
+  readonly hideCheckboxes?: boolean;
 }
 
 /**
@@ -48,7 +53,8 @@ export interface RenderOptions {
  * removes scripts, event handlers and `javascript:` URLs; classes and styles of the content are
  * removed too. Links open in a new tab, without access to this page (`rel="noopener noreferrer"`).
  * The only inputs kept are task list checkboxes, and they are disabled: ticking happens on the
- * forge or in the content editor.
+ * forge or in the Markdown source. With `hideCheckboxes`, they are removed too, with the task list
+ * classes.
  */
 export function renderMarkdown(source: string, options: RenderOptions = {}): string {
   const body = purify.sanitize(markdown.render(source), {
@@ -60,7 +66,11 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): str
     ALLOW_DATA_ATTR: false,
   });
   for (const element of body.querySelectorAll('[class]')) {
-    const own = [...element.classList].filter((name) => OWN_CLASS.test(name));
+    const own = [...element.classList].filter(
+      (name) =>
+        LANGUAGE_CLASS.test(name) ||
+        (options.hideCheckboxes !== true && TASK_LIST_CLASS.test(name)),
+    );
     if (own.length === 0) element.removeAttribute('class');
     else element.setAttribute('class', own.join(' '));
   }
@@ -78,7 +88,7 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): str
     link.setAttribute('rel', 'noopener noreferrer');
   }
   for (const input of body.querySelectorAll('input')) {
-    if (input.type === 'checkbox') {
+    if (input.type === 'checkbox' && options.hideCheckboxes !== true) {
       input.disabled = true;
     } else {
       input.remove();

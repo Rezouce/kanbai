@@ -40,7 +40,7 @@ they differ.
 - `kanbai start` before you work. When it answers `assigned-to-someone-else`: for a task you
   picked from `kanbai list`, pick another one; for a task the user named, tell the user and stop.
   Use `--take-over` only when the user asked for it.
-- Tick a Definition of Done criterion in the issue body only once you verified it.
+- Verify every Definition of Done criterion before you finish. Do not tick them on the forge.
 - When you cannot go on, `kanbai block <ref> --reason "<why>"` instead of guessing.
 - When you leave an In progress task for another one, `kanbai pause <ref>`; `kanbai resume <ref>`
   when you come back. KanbAI tracks working hours while the task is In progress, unpaused and
@@ -56,4 +56,4 @@ they differ.
 ## 4. Report to the user
 
 When you stop, give the task reference, its status, the pull/merge request link, the criteria
-still unticked and why, and any block you set.
+that are not met and why, and any block you set.

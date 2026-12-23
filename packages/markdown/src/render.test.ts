@@ -218,6 +218,20 @@ describe('renderMarkdown', () => {
     expect(boxes.every((box) => box.disabled)).toBe(true);
   });
 
+  it('shows a task list as a plain list with `hideCheckboxes`, raw HTML checkboxes included', () => {
+    const root = document.createElement('div');
+    root.innerHTML = renderMarkdown(
+      'Intro\n\n- [x] Tested\n- [ ] Documented\n\n<input type="checkbox" checked>',
+      { hideCheckboxes: true },
+    );
+
+    expect([...root.querySelectorAll('li')].map((item) => item.textContent.trim())).toEqual([
+      'Tested',
+      'Documented',
+    ]);
+    expect(root.querySelector('input, [class^="task-list"]')).toBeNull();
+  });
+
   it('disables checkboxes written as raw HTML too', () => {
     const root = render('<input type="checkbox" checked> <input type="text" value="x">');
 

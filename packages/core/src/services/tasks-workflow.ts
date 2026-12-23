@@ -31,7 +31,6 @@ import {
   type RepoWarning,
 } from './common.js';
 import { nativeStatusToSet } from './native-status.js';
-import type { NoActiveSprintRefusal } from './sprint-closing-checks.js';
 import { sprintMilestoneTitle } from './sprint-model.js';
 import {
   createTaskAccessor,
@@ -71,7 +70,7 @@ export type NoAvailableTaskRefusal = Refusal<
   {
     readonly sprint: number;
     readonly team: string | null;
-    /** Repositories that could not be read: a task may be available there. */
+    /** Warnings of the read, among them the `unreachable` repositories that may have a task. */
     readonly warnings: readonly RepoWarning[];
   }
 >;
@@ -80,14 +79,16 @@ export type NoAvailableTaskRefusal = Refusal<
  * The forge failed while `startNext` was starting `task`, which may be In progress already.
  * Nothing is rolled back, and no other task was started.
  */
-export class StartNextIncompleteError extends ForgeError {
-  override readonly name: string = 'StartNextIncompleteError';
+export class StartIncompleteError extends ForgeError {
+  override readonly name: string = 'StartIncompleteError';
   readonly task: TaskRef;
 
   constructor(task: TaskRef, cause: ForgeError) {
     super(
-      `Starting ${task.repo.path}#${String(task.number)} failed (${cause.message}). ` +
-        'It may be In progress already: check it before starting another task.',
+      `Starting ${task.repo.path}#${String(task.number)} failed, and it may be In progress ` +
+        'already: check it before starting another task. If it is In progress and assigned to ' +
+        `nobody, finish with: kanbai start ${task.repo.path}#${String(task.number)} ` +
+        `--already-started. The forge answered: ${cause.message}`,
       forgeErrorContext(cause, task.repo),
     );
     this.task = task;
@@ -140,10 +141,10 @@ export type StartResult = TaskWriteResult<
 >;
 export type StartNextResult = TaskWriteResult<
   | TaskAccessRefusal
-  | NoActiveSprintRefusal<{
-      readonly team: string | null;
-      readonly warnings: readonly RepoWarning[];
-    }>
+  | Refusal<
+      'no-active-sprint',
+      { readonly team: string | null; readonly warnings: readonly RepoWarning[] }
+    >
   | NoAvailableTaskRefusal
 >;
 export type AssignResult = TaskWriteResult<TaskAccessRefusal | InvalidAssigneeRefusal>;
@@ -218,9 +219,10 @@ export interface TaskWorkflowService {
    * Starts the first task of `TaskReadService.listAvailableForAgents`. Each task is read again
    * from the forge first, and the next one is tried when it is not available any more. Refused
    * with `no-active-sprint` or `no-available-task`. When no active sprint is found and a repository
-   * could not be read, the error of that read is thrown: the sprint may be there. Any other refusal or error stops there, so
-   * that one call never starts two tasks: a forge failure during the start itself is thrown as
-   * `StartNextIncompleteError`, which names the task.
+   * could not be read, the error of that read is thrown: the sprint may be there. Any other
+   * refusal or error stops there, so that one call never starts two tasks: a forge failure during
+   * the start itself is thrown as
+   * `StartIncompleteError`, which names the task.
    */
   startNext(): Promise<StartNextResult>;
   /**
@@ -349,21 +351,6 @@ export function createTaskWorkflowService(
   const categoryOf = (issue: TaskAccess['issue']): NativeStatusCategory | null =>
     issue.status?.category ?? null;
 
-  // The warning only carries text. Reading again gives the typed error, which tells a login problem
-  // from an outage.
-  const throwReadFailure = async ({ repo, message }: RepoWarning): Promise<never> => {
-    const access = await openRepo(repo);
-    if (access.ok) await access.client.listMilestones(access.repo.path);
-    throw new ForgeError(
-      `${message} Whether ${describeRepo(repo)} has an active sprint is unknown.`,
-      {
-        forge: repo.forge,
-        host: repo.host,
-        status: null,
-      },
-    );
-  };
-
   const setInProgress = async (access: TaskAccess, assignee?: string): Promise<TaskWritten> => {
     const status = await nativeTarget(
       access,
@@ -421,10 +408,10 @@ export function createTaskWorkflowService(
     },
 
     async startNext() {
-      const { sprint, team, items, warnings } = await taskReads.listAvailableForAgents();
+      const { sprint, team, items, warnings } = await taskReads.listAvailableForAgents({
+        throwWhenSprintUnread: true,
+      });
       if (sprint === null) {
-        const unread = warnings.find((warning) => warning.code === 'unreachable');
-        if (unread !== undefined) await throwReadFailure(unread);
         return refusal('no-active-sprint', 'There is no active sprint: no task is available.', {
           team,
           warnings,
@@ -443,7 +430,7 @@ export function createTaskWorkflowService(
           const started = await setInProgress(access, me);
           return { ...started, warnings: uniqueRepoWarnings([...warnings, ...started.warnings]) };
         } catch (error) {
-          if (error instanceof ForgeError) throw new StartNextIncompleteError(access.ref, error);
+          if (error instanceof ForgeError) throw new StartIncompleteError(access.ref, error);
           throw error;
         }
       }

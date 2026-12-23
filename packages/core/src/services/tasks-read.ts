@@ -192,8 +192,14 @@ export interface TaskReadService {
    * (`isOtherTeam`). Repositories that cannot be read are reported in `warnings`, never thrown.
    */
   listBacklog(filters?: BacklogFilters, sort?: BacklogSort): Promise<BacklogResult>;
-  /** Tasks of the active sprint that are To do, unassigned and not blocked. */
-  listAvailableForAgents(): Promise<AvailableForAgentsResult>;
+  /**
+   * Tasks of the active sprint that are To do, unassigned and not blocked. With
+   * `throwWhenSprintUnread`, when no active sprint is found and the milestones of a repository could
+   * not be read, the error of that read is thrown instead: the sprint may be there.
+   */
+  listAvailableForAgents(options?: {
+    readonly throwWhenSprintUnread?: boolean;
+  }): Promise<AvailableForAgentsResult>;
   /**
    * Tasks of the milestones of sprint N of the user's team, open and closed, filtered, in backlog
    * order, each with whether it was planned. Repositories that cannot be read are reported in
@@ -711,22 +717,29 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     };
   };
 
+  /** The active sprint, and the first failed milestone read (null when they all answered). */
   const defaultActiveSprint = async (
     repos: readonly RepoRef[],
     team: string | null,
     warnings: RepoWarning[],
-  ): Promise<number | null> => {
-    const milestones = await Promise.all(
+  ): Promise<{ sprint: number | null; failure: { readonly error: unknown } | null }> => {
+    const reads = await Promise.all(
       repos.map(async (repo) => {
         try {
-          return await loadMilestones(repo);
+          return { milestones: await loadMilestones(repo), failure: null };
         } catch (error) {
           warnings.push(unreachableWarning(repo, error));
-          return [];
+          return { milestones: [], failure: { error } };
         }
       }),
     );
-    return activeSprintNumber(milestones.flat(), team);
+    return {
+      sprint: activeSprintNumber(
+        reads.flatMap((read) => read.milestones),
+        team,
+      ),
+      failure: reads.find((read) => read.failure !== null)?.failure ?? null,
+    };
   };
 
   /**
@@ -845,10 +858,13 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       };
     },
 
-    async listAvailableForAgents() {
+    async listAvailableForAgents({ throwWhenSprintUnread = false } = {}) {
       const { repos, team, items, warnings } = await readAll();
-      const sprint = await defaultActiveSprint(repos, team, warnings);
-      if (sprint === null) return { sprint, team, items: [], warnings };
+      const { sprint, failure } = await defaultActiveSprint(repos, team, warnings);
+      if (sprint === null) {
+        if (throwWhenSprintUnread && failure !== null) throw failure.error;
+        return { sprint, team, items: [], warnings };
+      }
       const milestone = sprintMilestoneTitle(sprint, team);
       return {
         sprint,

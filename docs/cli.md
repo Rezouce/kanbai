@@ -56,7 +56,9 @@ A forge error does not mean nothing was written. `sprint-start-incomplete` and
 `details.task` names it, `details.step` says how far it went. Never run the creation again, which
 would create a second issue; the message says what is left to do on that task.
 `start-incomplete` (`kanbai start --next`) means the forge failed while a task was being started:
-`details.task` names it, and it may be In progress already.
+`details.task` names it, and it may be In progress already. Run `kanbai start <ref>` on it: when
+it is refused with `already-in-progress` and `details.assignees` empty, the first start stopped
+half way, and `kanbai start <ref> --already-started` finishes it.
 
 ### Environment
 
@@ -237,8 +239,10 @@ only assignee) or `--keep-assignee` (the assignees are left as they are). Both: 
 A task already In progress, by its label or its native status, is refused with
 `already-in-progress` when it is assigned to you or to nobody: another agent with the same `gh` /
 `glab` login may be working on it. `--already-started` goes on with it (and removes `paused`), for
-example when a first `start` stopped half way on a forge error. It says nothing of a task assigned
-to someone else, which still needs `--take-over` or `--keep-assignee`. To restart only the time
+example when a first `start` stopped half way on a forge error, leaving the task In progress and
+assigned to nobody (`details.assignees` empty); only then does the refusal message suggest it. A
+task assigned to your login may be another agent's. `--already-started` says nothing of a task
+assigned to someone else, which still needs `--take-over` or `--keep-assignee`. To restart only the time
 tracking of a paused task, use `kanbai resume`.
 
 `--next` starts the first task of `kanbai list` instead of `<ref>`. Each task is read again just

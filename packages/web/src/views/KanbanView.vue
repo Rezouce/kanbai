@@ -19,7 +19,13 @@ import {
 } from '../components/kanban/kanban.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
 import TakeOverDialog from '../components/task/TakeOverDialog.vue';
-import { assigneesOf, taskEndpoint, taskParam, taskPath } from '../components/task/task.js';
+import {
+  assigneesOf,
+  startErrorShown,
+  taskEndpoint,
+  taskParam,
+  taskPath,
+} from '../components/task/task.js';
 import { useResumableStart } from '../components/task/useResumableStart.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppLinkButton from '../components/ui/AppLinkButton.vue';
@@ -173,18 +179,21 @@ async function move(
   actionError.value = null;
   const param = taskParam(item);
   try {
-    if (to === 'in-progress' && assigned === null) await startTask(item);
-    else {
+    if (to === 'in-progress') {
+      await (assigned === null
+        ? startTask(item)
+        : writes.send((api) =>
+            taskEndpoint(api).start.$post({ param, json: startOptions(assigned) }),
+          ));
+    } else {
       await writes.send((api) =>
-        to === 'in-progress'
-          ? taskEndpoint(api).start.$post({ param, json: startOptions(assigned) })
-          : to === 'todo'
-            ? taskEndpoint(api).todo.$post({ param })
-            : taskEndpoint(api).done.$post({ param }),
+        to === 'todo'
+          ? taskEndpoint(api).todo.$post({ param })
+          : taskEndpoint(api).done.$post({ param }),
       );
     }
   } catch (failure) {
-    const error = ApiError.from(failure);
+    const error = startErrorShown(ApiError.from(failure), item.ref);
     withMove(item.ref, null);
     if (error.code === 'assigned-to-someone-else' && !takingOver) {
       takeOverError.value = null;
@@ -214,7 +223,7 @@ async function move(
   withMove(item.ref, null);
 }
 
-function startOptions(assigned: 'take-over' | 'keep' | null) {
+function startOptions(assigned: 'take-over' | 'keep') {
   return assigned === 'take-over' ? { takeOver: true } : { keepAssignee: true };
 }
 

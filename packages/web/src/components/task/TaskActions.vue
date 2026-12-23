@@ -8,7 +8,14 @@ import ErrorBanner from '../ui/ErrorBanner.vue';
 import { isBlank } from '../../markdown/dod.js';
 import { taskBody } from '../sprint/sprint.js';
 import TakeOverDialog from './TakeOverDialog.vue';
-import { assigneesOf, taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.js';
+import {
+  assigneesOf,
+  startErrorShown,
+  taskEndpoint,
+  taskParam,
+  type TaskBody,
+  type TaskDetail,
+} from './task.js';
 import { useResumableStart } from './useResumableStart.js';
 
 /**
@@ -57,8 +64,10 @@ async function run(request: Parameters<typeof send<TaskBody>>[0]): Promise<void>
   }
 }
 
+/** A task started meanwhile: says so, and shows the task as it is now. */
 async function showIfAlreadyStarted(failure: unknown): Promise<void> {
   if (!(failure instanceof ApiError) || failure.code !== 'already-in-progress') return;
+  error.value = startErrorShown(failure, props.task.ref);
   const body = await readsAfterRefusal.call((api) =>
     taskEndpoint(api).$get({ param: taskParam(props.task), query: {} }),
   );

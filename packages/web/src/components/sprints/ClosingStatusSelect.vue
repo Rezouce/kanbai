@@ -24,8 +24,9 @@ import { shortRef } from './sprints.js';
  * Status of a task in the closing form, changed on the forge at once with the workflow actions:
  * To do, Start, Done, and Abandon, which asks for its reason first. Start keeps the assignees
  * (closing a sprint does not take tasks over) and accepts a task already In progress (it has the
- * status asked). The closing then writes the status read from the forge. `changed` gives the status and assignee read back after the write; `saving` says
- * whether a write is on its way, so that the sprint is not closed meanwhile.
+ * status asked). The closing then writes the status read from the forge. `changed` gives the
+ * status and assignee read back after the write; `saving` says whether a write is on its way, so
+ * that the sprint is not closed meanwhile.
  */
 const props = defineProps<{
   task: ClosingTask;

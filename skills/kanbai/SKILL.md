@@ -36,15 +36,21 @@ they differ.
   `details.login` when present).
 - `kanbai list --json` gives the tasks you may take. When `sprint` is `null`, there is nothing to
   take: say so, do not pick from the backlog.
-- A task with `anomalies` in `kanbai get` needs a human first: tell the user and stop.
+- A task with `anomalies` in `kanbai get` needs a human first: tell the user and stop (block it
+  first when you already started it, see `--next` below).
 - `kanbai start` before you work. When it answers `assigned-to-someone-else`: for a task you
   picked from `kanbai list`, pick another one; for a task the user named, tell the user and stop.
   Use `--take-over` only when the user asked for it. On `already-in-progress`, another
   agent with your login may be working on the task: pick another one, or tell the user and stop, the
-  same way. Use `--already-started` only for a task you started yourself or when the user asked
-  for it.
+  same way. Use `--already-started` only when the user asked for it, or when a `start` of yours
+  failed with exit code 3 and running it again without the option is refused with
+  `details.assignees` empty: a task assigned to your login may be another agent's.
 - To pick and start a task in one step, `kanbai start --next`: it skips the tasks other agents just
-  took.
+  took. Then read the task it started with `kanbai get`; if it has anomalies, block it with the
+  anomaly as the reason, then tell the user and stop. On `start-incomplete` (exit code 3),
+  `details.task` names a task that may be half started: start nothing else, and run
+  `kanbai start <ref>` on it as said above. Two agents that start the same task at the same moment
+  can still both succeed.
 - Tick a Definition of Done criterion in the issue body only once you verified it.
 - When you cannot go on, `kanbai block <ref> --reason "<why>"` instead of guessing.
 - When you leave an In progress task for another one, `kanbai pause <ref>`; `kanbai resume <ref>`

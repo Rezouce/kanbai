@@ -55,9 +55,11 @@ front only when the CLI answers `ambiguous-repo`.
    them only when you were asked to.
    Refused with `already-in-progress` when the task is already In progress for your login or for
    nobody: another agent may be working on it. Pick another task, or say so and stop when you were
-   told to work on this one. `--already-started` goes on with it: use it only for a task you
-   started yourself (a `start` that failed with exit code 3 may have half started it; with `--next`,
-   `details.task` of `start-incomplete` names it) or when you were asked to.
+   told to work on this one. `--already-started` goes on with it: use it only when you were asked
+   to, or when a `start` of yours failed with exit code 3 on that task (with `--next`, `details.task`
+   of `start-incomplete` names it) and running `kanbai start <ref>` again, without the option, is
+   refused with `details.assignees` empty. A task assigned to your login may be another agent's:
+   never go on with it on your own.
    Two agents that start the same task at the same moment can still both succeed.
    `finish` in the output says how to finish this task.
 

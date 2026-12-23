@@ -13,7 +13,7 @@ import { ForgeAuthError, ForgeError, ForgeNotFoundError } from '../forge/errors.
 import { createRepositoryService } from './repositories.js';
 import { createTaskReadService } from './tasks-read.js';
 import {
-  StartNextIncompleteError,
+  StartIncompleteError,
   createTaskWorkflowService,
   type TaskWorkflowService,
 } from './tasks-workflow.js';
@@ -150,7 +150,17 @@ function setup(forgeSeed: FakeForgeSeed = seed, repos: RepoRef[] = [API]) {
     (await issue(number)).assignees.map((user) => user.login);
   const comments = async (number: number) =>
     (await forge.listComments('acme/api', number)).map((comment) => comment.body);
-  return { forge, service, taskReads, invalidate, issue, labels, assignees, comments };
+  return {
+    forge,
+    repositories,
+    service,
+    taskReads,
+    invalidate,
+    issue,
+    labels,
+    assignees,
+    comments,
+  };
 }
 
 const task = (number: number): TaskRef => ({ repo: API, number });
@@ -325,6 +335,19 @@ describe('start on a task already In progress', () => {
     expect(await labels(IN_PROGRESS)).toContain('paused');
   });
 
+  it('goes on with it with keepAssignee and alreadyStarted, keeping the assignees', async () => {
+    const { forge, service, assignees } = setup();
+    await forge.addLabels('acme/api', BOBS, ['status:in-progress']);
+    for (const number of [IN_PROGRESS, BOBS]) {
+      const before = await assignees(number);
+      const { task: detail } = await written(
+        service.start(task(number), { keepAssignee: true, alreadyStarted: true }),
+      );
+      expect(detail.status).toBe('in-progress');
+      expect(await assignees(number)).toEqual(before);
+    }
+  });
+
   it("refuses someone else's with assigned-to-someone-else, unless takeOver or keepAssignee", async () => {
     const { forge, service, assignees } = setup();
     await forge.addLabels('acme/api', BOBS, ['status:in-progress']);
@@ -442,6 +465,20 @@ describe('startNext', () => {
     expect(await labels(2)).not.toContain('status:in-progress');
   });
 
+  it('stops on a refusal of the repository when reading a task, without starting another one', async () => {
+    const { forge, repositories, service, taskReads, labels } = setup(sprintSeed(OPEN));
+    // The list as it was read, before the rules of acme/api broke.
+    const listed = await taskReads.listAvailableForAgents();
+    vi.spyOn(taskReads, 'listAvailableForAgents').mockResolvedValue(listed);
+    repositories.refresh();
+    vi.spyOn(forge, 'readFile').mockResolvedValue('version: [');
+
+    expect(await service.startNext()).toMatchObject({ ok: false, code: 'invalid-rules' });
+    for (const number of [1, 2, 3]) {
+      expect(await labels(number)).not.toContain('status:in-progress');
+    }
+  });
+
   it('stops on a forge error when reading a task, without starting another one', async () => {
     const { forge, service, taskReads, labels } = setup(sprintSeed(OPEN));
     await taskReads.listAvailableForAgents();
@@ -466,7 +503,7 @@ describe('startNext', () => {
 
     const error = await service.startNext().catch((caught: unknown) => caught);
 
-    expect(error).toBeInstanceOf(StartNextIncompleteError);
+    expect(error).toBeInstanceOf(StartIncompleteError);
     expect(error).toMatchObject({ task: task(2), status: 502 });
     expect(await labels(2)).toContain('status:in-progress');
     expect(await labels(1)).not.toContain('status:in-progress');

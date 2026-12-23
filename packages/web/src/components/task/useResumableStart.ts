@@ -27,7 +27,7 @@ export function useResumableStart(send: ReturnType<typeof useApi>['send']) {
       failedStarts.delete(task.ref);
       return body;
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 409) failedStarts.delete(task.ref);
+      if (failure instanceof ApiError && failure.isRefusal) failedStarts.delete(task.ref);
       else failedStarts.add(task.ref);
       throw failure;
     }

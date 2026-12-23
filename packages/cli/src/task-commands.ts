@@ -371,8 +371,15 @@ async function startWithRefusalHint(
   options: StartOptions,
 ): Promise<StartResult> {
   const result = await svc.taskWorkflow.start(ref, options);
-  if (result.ok || result.code !== 'already-in-progress') return result;
-  return { ...result, message: `${result.message} To go on with it, pass --already-started.` };
+  // Only a task assigned to nobody may be one this login half started: one assigned to it may be
+  // another agent's.
+  if (result.ok || result.code !== 'already-in-progress' || result.details.assignees.length > 0) {
+    return result;
+  }
+  return {
+    ...result,
+    message: `${result.message} If a start of yours failed on it, go on with it with --already-started.`,
+  };
 }
 
 /** `--dod-file` parsed, else the `--dod` values; undefined when neither is given. */

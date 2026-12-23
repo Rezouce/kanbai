@@ -844,10 +844,27 @@ describe('kanbai start', () => {
   it('refuses a task already In progress, unless --already-started', async () => {
     const error = await runJsonError(['start', 'acme/api#2'], 1);
     expect(error.code).toBe('already-in-progress');
-    expect(error.message).toContain('--already-started');
+    expect(error.message).toContain('assigned to you (me)');
+    // Assigned to this login, it may be another agent's: no hint to go on with it.
+    expect(error.message).not.toContain('--already-started');
 
     const output = await runJson<StartOutput>(['start', 'acme/api#2', '--already-started']);
     expect(output.task).toMatchObject({ status: 'in-progress', assignee: { login: 'me' } });
+  });
+
+  it('suggests --already-started for a task In progress assigned to nobody', async () => {
+    const forge = createFakeForge(seed);
+    await forge.addLabels('acme/api', AVAILABLE, ['status:in-progress']);
+    const services = createKanbaiServices({
+      config: createFileUserConfigStore(join(dir, 'config.json')),
+      forgeProvider: () => forge,
+    });
+    const runtime = { services: () => Promise.resolve(services) };
+
+    const error = await runJsonError(['start', 'acme/api#1'], 1, runtime);
+    expect(error).toMatchObject({ code: 'already-in-progress', details: { assignees: [] } });
+    expect(error.message).toContain('assigned to nobody');
+    expect(error.message).toContain('go on with it with --already-started');
   });
 
   it('starts the first available task with --next, then refuses when none is left', async () => {

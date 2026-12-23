@@ -426,7 +426,9 @@ describe('KanbanView', () => {
 
     await drop(wrapper, 'acme/api#12', 'in-progress');
 
-    expect(wrapper.get('[role="alert"]').text()).toContain('acme/api#12 is already In progress.');
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'acme/api#12 was started meanwhile, and nobody is assigned to it.',
+    );
     expect(dialog()).toBeNull();
     expect(boardUrls).toHaveLength(2);
   });
@@ -477,7 +479,9 @@ describe('KanbanView', () => {
     await flushPromises();
 
     expect(dialog()).toBeNull();
-    expect(wrapper.get('[role="alert"]').text()).toContain('already-in-progress');
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'acme/api#12 was started meanwhile with your login',
+    );
   });
 
   it('keeps the take-over dialog of a card open when the move of another card fails', async () => {

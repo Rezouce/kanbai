@@ -8,7 +8,7 @@ import {
   SprintAddAfterCreateError,
   SprintCloseIncompleteError,
   SprintStartIncompleteError,
-  StartNextIncompleteError,
+  StartIncompleteError,
   RefusalError,
   UserConfigError,
   type ForgeKind,
@@ -112,7 +112,7 @@ export function describeError(error: unknown): DescribedError | null {
       step,
     });
   }
-  if (error instanceof StartNextIncompleteError) {
+  if (error instanceof StartIncompleteError) {
     const { forge, host, status, task } = error;
     return forgeError('start-incomplete', error.message, { forge, host, status, task });
   }

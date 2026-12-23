@@ -5,6 +5,7 @@ import {
   formatAddedComment,
   formatRemovedComment,
   parseMilestoneDescription,
+  parseSprintName,
   sprintName,
 } from '../domain/sprint-records.js';
 import { deriveTask, isOtherTeam } from '../domain/task.js';
@@ -373,6 +374,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     const byNumber = new Map<number, SprintRepo[]>();
     const milestones = new Map<string, readonly ForgeMilestone[]>();
     const repoWarnings: RepoWarning[] = [];
+    const otherTeams = new Set<string>();
     let firstError: unknown = null;
     for (const read of reads) {
       if (read.milestones === null) {
@@ -387,7 +389,11 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       milestones.set(repoKey(read.repo), read.milestones);
       for (const milestone of read.milestones) {
         const number = parseSprintMilestoneTitle(milestone.title, team);
-        if (number === null) continue;
+        if (number === null) {
+          const otherTeam = parseSprintName(milestone.title)?.team;
+          if (otherTeam != null) otherTeams.add(otherTeam);
+          continue;
+        }
         const list = byNumber.get(number) ?? [];
         list.push(toSprintRepo(read.repo, milestone));
         byNumber.set(number, list);
@@ -399,7 +405,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     return {
       team,
       sprints,
-      warnings: sprintWarnings(sprints),
+      warnings: [...sprintWarnings(sprints), ...teamNotSetWarnings(team, sprints, otherTeams)],
       repoWarnings,
       error: firstError,
       repos,
@@ -911,6 +917,23 @@ function toSprint(number: number, team: string | null, repos: readonly SprintRep
     startedOn: started[0] ?? null,
     closedOn: state === 'closed' ? (closed.at(-1) ?? null) : null,
   };
+}
+
+function teamNotSetWarnings(
+  team: string | null,
+  sprints: readonly Sprint[],
+  otherTeams: ReadonlySet<string>,
+): SprintWarning[] {
+  if (team !== null || sprints.length > 0 || otherTeams.size === 0) return [];
+  const teams = [...otherTeams].sort();
+  const named = teams.map((key) => `\`${key}\``).join(', ');
+  return [
+    {
+      code: 'team-not-set',
+      teams,
+      message: `No team is set, and the followed repositories only have sprints of teams (${named}), so no sprint is shown. Pick your team on the Repositories screen or with \`kanbai team <key>\`.`,
+    },
+  ];
 }
 
 function sprintWarnings(sprints: readonly Sprint[]): SprintWarning[] {

@@ -2,18 +2,29 @@ import { describe, expect, it } from 'vitest';
 import type { FollowedRepository } from '../repositories/repositories.js';
 import { kanbanFilterGroups } from './kanban.js';
 
-const REPOS = [
+const REPOS: FollowedRepository[] = [
   {
     repo: { forge: 'github', host: 'github.com', path: 'acme/api' },
     name: 'API',
-    rules: { status: 'ok', rules: { version: 1, types: { feature: {}, bugfix: {} } } },
+    rules: {
+      status: 'ok',
+      rules: {
+        version: 1,
+        types: { feature: { storyPoints: 'optional' }, bugfix: { storyPoints: 'optional' } },
+      },
+    },
   },
   {
     repo: { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/web' },
     name: null,
-    rules: { status: 'missing' },
+    rules: {
+      status: 'missing-rules',
+      file: '.kanbai.yaml',
+      defaultBranch: 'main',
+      defaultRules: '',
+    },
   },
-] as unknown as FollowedRepository[];
+];
 
 describe('kanbanFilterGroups', () => {
   it('offers the repositories, the types of the rules and of the board, and the assignees', () => {

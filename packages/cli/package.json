@@ -36,7 +36,9 @@
   "devDependencies": {
     "@kanbai/core": "workspace:*",
     "@kanbai/forges": "workspace:*",
+    "@kanbai/poker-server": "workspace:*",
     "@kanbai/server": "workspace:*",
+    "@kanbai/sprint-planning": "workspace:*",
     "@kanbai/web": "workspace:*",
     "tsdown": "0.23.7",
     "tsx": "4.23.15"

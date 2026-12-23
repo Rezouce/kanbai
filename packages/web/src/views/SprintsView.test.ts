@@ -92,6 +92,21 @@ describe('SprintsView', () => {
     }
   });
 
+  it('says to pick a team when only the sprints of teams exist, without calling them disagreeing', async () => {
+    const message =
+      'No team is set, and the followed repositories only have sprints of teams (`api`), so no sprint is shown. Pick your team on the Repositories screen or with `kanbai team <key>`.';
+    const { wrapper } = await mountView({
+      'GET /api/sprints': list([], {
+        warnings: [{ code: 'team-not-set', teams: ['api'], message }],
+      }),
+    });
+
+    const warnings = wrapper.get('[data-testid="sprint-warnings"]');
+    expect(warnings.get('[data-testid="warning"]').attributes('data-code')).toBe('team-not-set');
+    expect(warnings.text()).toContain(message);
+    expect(warnings.text()).not.toContain('The sprint milestones disagree.');
+  });
+
   it('warns about mixed states and unreadable repositories', async () => {
     const mixed = sprint(4, 'mixed');
     const { wrapper } = await mountView({

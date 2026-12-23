@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Room, createKanbaiClient, createPokerApp } from '@kanbai/poker-server';
 import { DEFAULT_PORT as SERVER_DEFAULT_PORT, type RunningServer } from '@kanbai/server';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
@@ -17,6 +18,26 @@ import {
 import { parseReleaseVersion } from './version.js';
 
 const INDEX_HTML = '<!doctype html><title>KanbAI</title><div id="app"></div>';
+const HOST_KEY = 'shared-room-key';
+const POKER_ENV = {
+  KANBAI_POKER_URL: ' http://localhost:4343/#invite=team ',
+  POKER_HOST_KEY: HOST_KEY,
+};
+
+function redeem(key: string, ticket: string): Promise<Response> {
+  const kanbai = createKanbaiClient({
+    baseUrl: 'http://127.0.0.1:4242',
+    fetch: () => Promise.reject(new TypeError('The launch reads nothing from KanbAI.')),
+  });
+  const room = createPokerApp({ room: new Room(), kanbai, hostKey: key });
+  return Promise.resolve(
+    room.request('http://localhost:4343/api/launch', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-poker-request': '1' },
+      body: JSON.stringify({ ticket }),
+    }),
+  );
+}
 
 let dir: string;
 let webDir: string;
@@ -47,7 +68,7 @@ interface Run {
 async function run(
   argv: string[],
   serveRuntime: CliRuntime['serve'] = {},
-  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'stderr'>> = {},
+  cliRuntime: Partial<Pick<CliRuntime, 'env' | 'serverServices' | 'stderr'>> = {},
   version?: string,
 ): Promise<Run & { server: RunningServer | undefined }> {
   const running = start(argv, serveRuntime, cliRuntime, version);
@@ -59,7 +80,7 @@ async function run(
 function start(
   argv: string[],
   serveRuntime: CliRuntime['serve'] = {},
-  cliRuntime: Partial<Pick<CliRuntime, 'serverServices' | 'stderr'>> = {},
+  cliRuntime: Partial<Pick<CliRuntime, 'env' | 'serverServices' | 'stderr'>> = {},
   version?: string,
 ) {
   let stdout = '';
@@ -81,7 +102,7 @@ function start(
           stderr += text;
           writes.push(`err:${text}`);
         }),
-      env,
+      env: { ...env, ...cliRuntime.env },
       cwd: dir,
       serve: {
         webDir,
@@ -134,7 +155,80 @@ describe('kanbai serve', () => {
     expect(await (await fetch(`${String(url)}/reports/3`)).text()).toBe(INDEX_HTML);
 
     const health = await fetch(`${String(url)}/api/health`);
-    expect(await health.json()).toEqual({ ok: true, name: 'KanbAI', mode: 'fake' });
+    expect(await health.json()).toEqual({ ok: true, name: 'KanbAI', mode: 'fake', pokerUrl: null });
+    const launch = await fetch(`${String(url)}/api/poker/launch`, {
+      method: 'POST',
+      headers: { origin: String(url) },
+      redirect: 'manual',
+    });
+    expect(launch.status).toBe(404);
+  });
+
+  it('launches the scrum poker room of KANBAI_POKER_URL with a ticket of POKER_HOST_KEY', async () => {
+    const result = await run(['--port', '0', '--no-open'], {}, { env: POKER_ENV });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    const url = String(result.server?.url);
+    const health = await (await fetch(`${url}/api/health`)).text();
+    expect(JSON.parse(health)).toMatchObject({ pokerUrl: 'http://localhost:4343' });
+    expect(health).not.toContain(HOST_KEY);
+
+    const launch = await fetch(`${url}/api/poker/launch`, {
+      method: 'POST',
+      headers: { origin: url },
+      redirect: 'manual',
+    });
+    expect(launch.status).toBe(303);
+    const location = launch.headers.get('location') ?? '';
+    expect(location).toMatch(/^http:\/\/localhost:4343\/#launch=[^.]+\.[^.]+\.[^.]+$/);
+    const ticket = location.slice(location.indexOf('=') + 1);
+
+    expect((await redeem(HOST_KEY, ticket)).status).toBe(204);
+    expect((await redeem('another-key', ticket)).status).toBe(403);
+  });
+
+  it.each([
+    [
+      'only KANBAI_POKER_URL',
+      { KANBAI_POKER_URL: POKER_ENV.KANBAI_POKER_URL },
+      'KANBAI_POKER_URL is set without POKER_HOST_KEY',
+    ],
+    [
+      'a blank POKER_HOST_KEY',
+      { ...POKER_ENV, POKER_HOST_KEY: '  ' },
+      'KANBAI_POKER_URL is set without POKER_HOST_KEY',
+    ],
+    [
+      'only POKER_HOST_KEY',
+      { POKER_HOST_KEY: HOST_KEY },
+      'POKER_HOST_KEY is set without KANBAI_POKER_URL',
+    ],
+    [
+      'a KANBAI_POKER_URL that is not HTTP(S)',
+      { ...POKER_ENV, KANBAI_POKER_URL: 'ftp://localhost:4343' },
+      'KANBAI_POKER_URL is not an HTTP or HTTPS URL without credentials',
+    ],
+  ])('with %s, warns, links no room and refuses the launch', async (_, extraEnv, warning) => {
+    const result = await run(['--port', '0', '--no-open'], {}, { env: extraEnv });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe(`warning: ${warning}: the Scrum poker link stays off.\n`);
+    const json = await run(['--port', '0', '--no-open', '--json'], {}, { env: extraEnv });
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe('');
+    expect(JSON.parse(json.stdout)).toEqual({
+      url: json.server?.url,
+      port: json.server?.port,
+      forge: 'fake',
+      warnings: [`${warning}: the Scrum poker link stays off.`],
+    });
+    const url = String(result.server?.url);
+    expect(await (await fetch(`${url}/api/health`)).json()).toMatchObject({ pokerUrl: null });
+    const launch = await fetch(`${url}/api/poker/launch`, {
+      method: 'POST',
+      headers: { origin: url },
+      redirect: 'manual',
+    });
+    expect(launch.status).toBe(404);
   });
 
   it('prints the URL, port and forge mode as JSON with --json', async () => {
@@ -175,7 +269,11 @@ describe('kanbai serve', () => {
         `error: Port ${String(blocker.port)} is already in use. Choose another one with --port <port>.\n`,
       );
 
-      const json = await run(['--port', String(blocker.port), '--no-open', '--json']);
+      const json = await run(
+        ['--port', String(blocker.port), '--no-open', '--json'],
+        {},
+        { env: { KANBAI_POKER_URL: POKER_ENV.KANBAI_POKER_URL } },
+      );
       expect(json.code).toBe(2);
       expect((JSON.parse(json.stderr) as CliErrorOutput).error).toEqual({
         code: 'port-in-use',

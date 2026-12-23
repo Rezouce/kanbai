@@ -1,4 +1,4 @@
-import { parseDecimal } from '../../decimal.js';
+import { parseDecimal } from '@kanbai/sprint-planning';
 import { repoKey } from '../repositories/repositories.js';
 
 /** A period during which a task was tracked: In progress, open, neither paused nor blocked. */

@@ -1,7 +1,7 @@
 import { computed, ref, shallowReadonly, shallowRef, watch, type Ref } from 'vue';
 import { z } from 'zod';
 import { ApiError } from '../../api.js';
-import { canonicalStoryPoints, parseStoryPoints } from '../../decimal.js';
+import { canonicalStoryPoints, parseStoryPoints, selectionBlockers } from '@kanbai/sprint-planning';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useKeptState } from '../../composables/useKeptState.js';
@@ -9,7 +9,6 @@ import type { BacklogItem } from '../backlog/backlog.js';
 import { shortRef, type SprintRepoWarning } from '../sprints/sprints.js';
 import {
   sameTask,
-  selectionBlockers,
   startWarningsOf,
   startWarningsSchema,
   taskBody,

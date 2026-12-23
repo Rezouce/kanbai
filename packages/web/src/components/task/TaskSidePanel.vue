@@ -3,10 +3,9 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { useApi, type ApiResponse } from '../../composables/useApi.js';
 import { useOptimisticField } from '../../composables/useOptimisticField.js';
 import { ApiError, type ApiClient } from '../../api.js';
-import { parseStoryPoints } from '../../decimal.js';
+import { parseStoryPoints, sprintTitle } from '@kanbai/sprint-planning';
 import AppButton from '../ui/AppButton.vue';
 import AppPill from '../ui/AppPill.vue';
-import { sprintTitle } from '../sprint/sprint.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
 import LoginCombobox from './LoginCombobox.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
@@ -109,7 +108,8 @@ function commitStoryPoints(): void {
   void storyPoints.set(value);
 }
 
-const onSelect = (event: Event): string => (event.target as HTMLSelectElement).value;
+const onSelect = (event: Event): string =>
+  event.target instanceof HTMLSelectElement ? event.target.value : '';
 
 // Assignee.
 const login = ref('');

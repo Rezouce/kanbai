@@ -1,7 +1,7 @@
 import type { InferResponseType } from 'hono/client';
 import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
-import { canonicalStoryPoints, parseStoryPoints } from '../../decimal.js';
+import { canonicalStoryPoints, parseStoryPoints } from '@kanbai/sprint-planning';
 import { repoKey, repoRefSchema } from '../repositories/repositories.js';
 
 type Closing = ApiClient['api']['sprints']['active']['closing'];

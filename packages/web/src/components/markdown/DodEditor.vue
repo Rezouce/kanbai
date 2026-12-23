@@ -1,20 +1,15 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
-import {
-  editDodLines,
-  formatDod,
-  nonBlank,
-  sameCriteria,
-  type DodCriterion,
-} from '../../markdown/dod.js';
+import { formatDod, parseEditedDod, sameCriteria, type DodCriterion } from '../../markdown/dod.js';
 import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import MarkdownEditor from './MarkdownEditor.vue';
 
 /**
  * Edits the criteria of a Definition of Done: add, remove, reorder, edit their text. A criterion
- * checked on the forge stays checked through every change, but nothing shows it. "Edit as Markdown"
- * switches to a plain `- text` list in a `MarkdownEditor`, read back into criteria as it is typed.
+ * checked on the forge stays checked when it moves or its text changes, but nothing shows it. "Edit
+ * as Markdown" switches to a plain `- text` list in a `MarkdownEditor`, read back into criteria as
+ * it is typed: a criterion whose text is replaced by another one is then a new one, not checked.
  * Map the value with `dodEntries` for the API.
  */
 const model = defineModel<DodCriterion[]>({ required: true });
@@ -34,9 +29,7 @@ const toRow = (criterion: DodCriterion): Row => ({ id: nextId++, ...criterion })
 const rows = ref<Row[]>(model.value.map(toRow));
 const raw = ref(false);
 const rawText = ref('');
-/** The lines of `rawText` with their checked state, which the text does not show. */
-let rawLines: DodCriterion[] = [];
-const checkedTexts = new Set<string>();
+let criteriaWhenRawOpened: readonly DodCriterion[] = [];
 const list = ref<HTMLElement | null>(null);
 
 watch(model, (criteria) => {
@@ -107,13 +100,7 @@ function setText(row: Row, event: Event): void {
 
 function writeRaw(): void {
   rawText.value = formatDod(rows.value);
-  checkedTexts.clear();
-  setRawLines(rows.value.map(({ text, checked }) => ({ text: text.trim(), checked })));
-}
-
-function setRawLines(lines: DodCriterion[]): void {
-  rawLines = lines;
-  for (const { text, checked } of lines) if (checked) checkedTexts.add(text);
+  criteriaWhenRawOpened = rows.value.map(({ text, checked }) => ({ text, checked }));
 }
 
 function toggleRaw(): void {
@@ -124,8 +111,7 @@ function toggleRaw(): void {
 /** Reads the criteria back on every keystroke, so the value is always up to date. */
 function onRawInput(text: string): void {
   rawText.value = text;
-  setRawLines(editDodLines(text, rawLines, checkedTexts));
-  rows.value = nonBlank(rawLines).map(toRow);
+  rows.value = parseEditedDod(text, criteriaWhenRawOpened).map(toRow);
   emitRows();
 }
 
@@ -152,6 +138,7 @@ const ariaText = (index: number) => `${LABEL}: criterion ${index + 1}`;
       :model-value="rawText"
       :label="LABEL"
       placeholder="- A verifiable criterion"
+      hide-checkboxes
       @update:model-value="onRawInput"
     />
 

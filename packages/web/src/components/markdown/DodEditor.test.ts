@@ -162,133 +162,130 @@ describe('DodEditor', () => {
     wrapper.unmount();
   });
 
-  describe('keeps checked criteria checked while editing as Markdown', () => {
-    async function editCheckedAC(...steps: string[]) {
-      const { wrapper, state } = mountDod(criteria(['A', true], ['B', false], ['C', true]));
+  describe('the checked state while editing as Markdown', () => {
+    const OPENED: [string, boolean][] = [
+      ['Login works', true],
+      ['Docs updated', false],
+      ['Tests pass', true],
+    ];
+
+    async function typeInMarkdown(opened: [string, boolean][], ...texts: string[]) {
+      const { wrapper, state } = mountDod(criteria(...opened));
       await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
-      for (const step of steps) {
-        await wrapper.get('[data-testid="markdown-input"]').setValue(step);
+      for (const text of texts) {
+        await wrapper.get('[data-testid="markdown-input"]').setValue(text);
       }
       wrapper.unmount();
-      return state.value;
+      return state.value.map(({ text, checked }) => `[${checked ? 'x' : ' '}] ${text}`);
     }
 
-    it.each<[string, string[], [string, boolean][]]>([
+    it.each<[string, string[], string[]]>([
       [
-        'a text edited',
-        ['- A2\n- B\n- C', '- A2\n- B2\n- C'],
-        [
-          ['A2', true],
-          ['B2', false],
-          ['C', true],
-        ],
+        'follows a new wording',
+        ['- The LOGIN works with SSO\n- Docs are updated\n- Tests pass'],
+        ['[x] The LOGIN works with SSO', '[ ] Docs are updated', '[x] Tests pass'],
       ],
       [
-        'a text emptied then typed again',
-        ['- \n- B\n- C', '- N\n- B\n- C', '- New\n- B\n- C'],
-        [
-          ['New', true],
-          ['B', false],
-          ['C', true],
-        ],
+        'comes back when a text is emptied then typed again',
+        ['- \n- Docs updated\n- Tests pass', '- Login works\n- Docs updated\n- Tests pass'],
+        ['[x] Login works', '[ ] Docs updated', '[x] Tests pass'],
       ],
       [
-        'a line added before and one removed',
-        ['\n- A\n- B\n- C', '- N\n- A\n- B\n- C', '- N\n- A\n- C'],
-        [
-          ['N', false],
-          ['A', true],
-          ['C', true],
-        ],
+        'comes back when a deletion is undone',
+        ['', '- Login works\n- Docs updated\n- Tests pass'],
+        ['[x] Login works', '[ ] Docs updated', '[x] Tests pass'],
       ],
       [
-        'a line split in two',
-        ['- A one two\n- B\n- C', '- A one\n- two\n- B\n- C'],
-        [
-          ['A one', true],
-          ['two', false],
-          ['B', false],
-          ['C', true],
-        ],
+        'stays on the criteria around a line added and a line removed',
+        ['- Logs written\n- Login works\n- Tests pass'],
+        ['[ ] Logs written', '[x] Login works', '[x] Tests pass'],
       ],
       [
-        'a line cut then pasted on a new line',
-        ['- B\n- C', '- B\n- C\n', '- B\n- C\n- A'],
+        'follows a criterion reworded, then cut and pasted at the end',
         [
-          ['B', false],
-          ['C', true],
-          ['A', true],
+          '- Login works with SSO\n- Docs updated\n- Tests pass',
+          '- Docs updated\n- Tests pass',
+          '- Docs updated\n- Tests pass\n- Login works with SSO',
         ],
+        ['[ ] Docs updated', '[x] Tests pass', '[x] Login works with SSO'],
       ],
       [
-        'everything deleted, then the deletion undone',
-        ['', '- A\n- B\n- C'],
-        [
-          ['A', true],
-          ['B', false],
-          ['C', true],
-        ],
+        'follows a criterion cut, then pasted over another one',
+        ['- Docs updated\n- Tests pass', '- Login works\n- Tests pass'],
+        ['[x] Login works', '[x] Tests pass'],
       ],
       [
-        'the lines pasted over in another order',
-        ['- C\n- B\n- A'],
+        'does not stay on the emptied line of a criterion moved elsewhere',
         [
-          ['C', true],
-          ['B', false],
-          ['A', true],
+          '- \n- Docs updated\n- Tests pass\n- Login works',
+          '- Audit log\n- Docs updated\n- Tests pass\n- Login works',
         ],
+        ['[ ] Audit log', '[ ] Docs updated', '[x] Tests pass', '[x] Login works'],
       ],
       [
-        'a new criterion whose text starts like a checked one',
-        ['- A\n- B\n- C\n', '- A\n- B\n- C\n- A', '- A\n- B\n- C\n- All'],
-        [
-          ['A', true],
-          ['B', false],
-          ['C', true],
-          ['All', false],
-        ],
+        'does not go to an unrelated criterion typed in place of a checked one',
+        ['- Login works\n- Docs updated\n- ', '- Login works\n- Docs updated\n- Changelog'],
+        ['[x] Login works', '[ ] Docs updated', '[ ] Changelog'],
       ],
-    ])('%s', async (_, steps, expected) => {
-      expect(await editCheckedAC(...steps)).toEqual(criteria(...expected));
+      [
+        'goes to the new wording, not to the new line pasted with it',
+        ['- Changelog\n- Login works with SSO\n- Docs updated\n- Tests pass'],
+        ['[ ] Changelog', '[x] Login works with SSO', '[ ] Docs updated', '[x] Tests pass'],
+      ],
+      [
+        'does not go to a variant added next to its criterion',
+        ['- Login works with SSO\n- Login works\n- Docs updated\n- Tests pass'],
+        ['[ ] Login works with SSO', '[x] Login works', '[ ] Docs updated', '[x] Tests pass'],
+      ],
+      [
+        'is not set by a checkbox typed in the text',
+        ['- Login works\n- [x] Docs updated\n- Tests pass'],
+        ['[x] Login works', '[ ] Docs updated', '[x] Tests pass'],
+      ],
+    ])('%s', async (_, texts, expected) => {
+      expect(await typeInMarkdown(OPENED, ...texts)).toEqual(expected);
     });
 
-    it.each<[string, string, [string, boolean][]]>([
-      [
-        'a new line and a new wording pasted over a checked criterion',
-        '- Docs updated\n- Login works with SSO\n- Tests pass',
-        [
-          ['Docs updated', false],
-          ['Login works with SSO', true],
-          ['Tests pass', false],
-        ],
-      ],
-      [
-        'both criteria pasted over, reworded and in another order',
-        '- All tests pass\n- The login works',
-        [
-          ['All tests pass', false],
-          ['The login works', true],
-        ],
-      ],
-    ])('%s', async (_, text, expected) => {
-      const { wrapper, state } = mountDod(criteria(['Login works', true], ['Tests pass', false]));
-      await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
-      await wrapper.get('[data-testid="markdown-input"]').setValue(text);
-
-      expect(state.value).toEqual(criteria(...expected));
-      wrapper.unmount();
+    it('stays with the nearest one of two criteria with the same text', async () => {
+      const opened: [string, boolean][] = [
+        ['Tests pass', false],
+        ['Tests pass', true],
+      ];
+      expect(await typeInMarkdown(opened, '- All tests pass\n- Tests pass')).toEqual([
+        '[ ] All tests pass',
+        '[x] Tests pass',
+      ]);
     });
 
-    it('two criteria with the same text, one of them edited', async () => {
-      const { wrapper, state } = mountDod(criteria(['A', true], ['A', false]));
-      await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
-      await wrapper.get('[data-testid="markdown-input"]').setValue('- A2\n- A');
+    it('forgets a checked criterion removed from the list before the mode opens again', async () => {
+      const { wrapper, state } = mountDod(criteria(...OPENED));
+      const toggle = () => wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
+      await toggle();
+      await toggle();
+      await button(wrapper, 'dod-remove', 0).trigger('click');
+      await toggle();
+      await wrapper
+        .get('[data-testid="markdown-input"]')
+        .setValue('- Docs updated\n- Tests pass\n- Login works');
 
-      expect(state.value).toEqual(criteria(['A2', true], ['A', false]));
+      expect(state.value).toEqual(
+        criteria(['Docs updated', false], ['Tests pass', true], ['Login works', false]),
+      );
       wrapper.unmount();
     });
   });
 
+  it('previews the Markdown as a plain list, without the checkboxes typed in it', async () => {
+    const { wrapper } = mountDod(criteria(['A', false]));
+    await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
+    await wrapper.get('[data-testid="markdown-input"]').setValue('- A\n- [x] B');
+    await wrapper.get('[data-testid="markdown-tab-preview"]').trigger('click');
+
+    const preview = wrapper.get('[data-testid="markdown-preview"]');
+    expect(preview.findAll('li').map((item) => item.text())).toEqual(['A', 'B']);
+    expect(preview.find('input').exists()).toBe(false);
+    wrapper.unmount();
+  });
   it('follows a value replaced by the parent while editing as Markdown', async () => {
     const { wrapper, state } = mountDod(criteria(['A', false]));
     await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');

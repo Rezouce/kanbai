@@ -54,96 +54,60 @@ export function formatDod(criteria: readonly DodCriterion[]): string {
  * are left out.
  */
 export function parseDod(markdown: string): DodCriterion[] {
-  return nonBlank(parseLines(markdown));
-}
-
-function parseLines(markdown: string): DodCriterion[] {
-  return markdown.split(/\r\n?|\n/).map((line) => {
+  const lines = markdown.split(/\r\n?|\n/).map((line) => {
     const match = LIST_LINE.exec(line);
     if (match === null) {
       return { text: line.trim(), checked: false };
     }
     return { text: (match[2] ?? '').trim(), checked: match[1] !== undefined && match[1] !== ' ' };
   });
+  return nonBlank(lines);
 }
 
-/**
- * The lines of a `formatDod` list after an edit of its text, blank ones included. The list does not
- * show which criteria are checked on the forge, so each line gets that state from `before`, the
- * lines before the edit: a line keeps it when others are added or removed around it, and while its
- * own text changes, even emptied then typed again. When several lines replace others at once, the
- * closest text keeps it. `checkedTexts` holds the texts seen checked
- * since the list was opened: a line cut then pasted elsewhere, or restored by an undo, is checked
- * again. A checkbox typed in the list is taken off the text and checks nothing.
- */
-export function editDodLines(
-  markdown: string,
-  before: readonly DodCriterion[],
-  checkedTexts: ReadonlySet<string>,
-): DodCriterion[] {
-  const texts = parseLines(markdown).map((line) => line.text);
-  const shortest = Math.min(texts.length, before.length);
-  let head = 0;
-  while (head < shortest && texts[head] === before[head]?.text) head++;
-  let tail = 0;
-  while (tail < shortest - head && texts.at(-1 - tail) === before.at(-1 - tail)?.text) tail++;
-  const replaced = before.slice(head, before.length - tail);
-  const written = texts.slice(head, texts.length - tail);
-
-  const reworded = pairReworded(replaced, written);
-
-  const isChecked = (text: string, index: number): boolean => {
-    const source = replaced.find((line) => line.text === text) ?? reworded.get(index);
-    if (source !== undefined) return source.checked;
-    return checkedTexts.has(text) && texts.filter((other) => other === text).length === 1;
-  };
-  return [
-    ...before.slice(0, head),
-    ...written.map((text, index) => ({ text, checked: isChecked(text, index) })),
-    ...before.slice(before.length - tail),
-  ];
-}
+const REWORDING_THRESHOLD = 0.5;
 
 /**
- * The line of `replaced` each line of `written` is a new wording of, by index in `written`: the one
- * it shares the most words with, or the one at its place when they share none.
+ * Reads back a `formatDod` list edited as text. The list does not show which criteria are checked
+ * on the forge, so each one gets that state from the criterion of `opened`, the list before the
+ * edit, that has the same text or the closest wording. Any other one is new, and not checked.
  */
-function pairReworded(
-  replaced: readonly DodCriterion[],
-  written: readonly string[],
-): ReadonlyMap<number, DodCriterion> {
-  const gone = replaced
-    .map((line, place) => ({ line, place }))
-    .filter(({ line }) => !written.includes(line.text) && (line.checked || !isBlank(line.text)));
-  const known = new Set(replaced.map((line) => line.text));
-  const candidates = written
-    .flatMap((text, index) =>
-      known.has(text)
-        ? []
-        : gone.map(({ line, place }) => ({
-            line,
-            index,
-            shared: sharedWords(line.text, text),
-            samePlace: place === index,
-          })),
+export function parseEditedDod(markdown: string, opened: readonly DodCriterion[]): DodCriterion[] {
+  const edited = parseDod(markdown);
+  const pairs = edited
+    .flatMap(({ text }, index) =>
+      opened.map((source, place) => ({
+        index,
+        source,
+        closeness: text === source.text.trim() ? Infinity : similarity(text, source.text),
+        distance: Math.abs(index - place),
+      })),
     )
-    .filter(({ shared, samePlace }) => shared > 0 || samePlace)
-    .sort((a, b) => b.shared - a.shared || Number(b.samePlace) - Number(a.samePlace));
+    .filter(({ closeness }) => closeness > REWORDING_THRESHOLD)
+    .sort((a, b) =>
+      a.closeness === b.closeness ? a.distance - b.distance : b.closeness - a.closeness,
+    );
 
-  const pairs = new Map<number, DodCriterion>();
-  const paired = new Set<DodCriterion>();
-  for (const { line, index } of candidates) {
-    if (pairs.has(index) || paired.has(line)) continue;
-    pairs.set(index, line);
-    paired.add(line);
+  const sources = new Map<number, DodCriterion>();
+  const taken = new Set<DodCriterion>();
+  for (const { index, source } of pairs) {
+    if (sources.has(index) || taken.has(source)) continue;
+    sources.set(index, source);
+    taken.add(source);
   }
-  return pairs;
+  return edited.map(({ text }, index) => ({ text, checked: sources.get(index)?.checked ?? false }));
 }
 
-function sharedWords(a: string, b: string): number {
-  const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-  const other = words(b);
-  return [...words(a)].filter((word) => other.has(word)).length;
+/** Share of the pairs of letters two texts have in common (Dice coefficient), case ignored. */
+function similarity(a: string, b: string): number {
+  const left = letterPairs(a);
+  const right = letterPairs(b);
+  const common = [...left].filter((pair) => right.has(pair)).length;
+  return left.size + right.size === 0 ? 0 : (2 * common) / (left.size + right.size);
+}
+
+function letterPairs(text: string): Set<string> {
+  const letters = [...text.trim().toLowerCase()];
+  return new Set(letters.slice(1).map((letter, index) => `${letters[index]}${letter}`));
 }
 
 /**
@@ -159,6 +123,6 @@ export function dodEntries(criteria: readonly DodCriterion[]): string[] {
   });
 }
 
-export function nonBlank(criteria: readonly DodCriterion[]): DodCriterion[] {
+function nonBlank(criteria: readonly DodCriterion[]): DodCriterion[] {
   return criteria.filter((criterion) => !isBlank(criterion.text));
 }

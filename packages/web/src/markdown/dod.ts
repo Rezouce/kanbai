@@ -130,9 +130,9 @@ function pairUnchangedLines(
  * text.
  */
 export function dodEntries(criteria: readonly DodCriterion[]): string[] {
-  return nonBlank(criteria).map(({ text, checked }) => {
-    return `- [${checked ? 'x' : ' '}] ${oneLine(text)}`;
-  });
+  return nonBlank(criteria).map(
+    ({ text, checked }) => `- [${checked ? 'x' : ' '}] ${oneLine(text)}`,
+  );
 }
 
 /** A criterion's text on one line, as both the forge and the Markdown mode write a criterion. */

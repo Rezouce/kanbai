@@ -336,6 +336,28 @@ describe('TaskActions', () => {
       expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     });
 
+    it('still finishes an interrupted Start after a forge-not-found, a forge error', async () => {
+      const bodies: unknown[] = [];
+      const answers = [
+        () => refusal('forge-error', 'github.com answered 502.', null, 502),
+        () => refusal('forge-not-found', 'github.com answered 404.', null, 404),
+        () => refusal('already-in-progress', 'Already In progress.', { assignees: [] }),
+        () => body({ status: 'in-progress' }),
+      ];
+      const { wrapper } = mountActions(
+        { task: makeTask(), me: 'alice', inActiveSprint: true },
+        { [`POST ${TASK_URL}/start`]: route(bodies, () => (answers.shift() ?? body)()) },
+      );
+
+      for (let click = 0; click < 3; click += 1) {
+        await wrapper.get('[data-testid="action-start"]').trigger('click');
+        await flushPromises();
+      }
+
+      expect(bodies).toEqual([{}, {}, {}, { alreadyStarted: true }]);
+      expect(updates(wrapper)).toEqual(['in-progress']);
+    });
+
     it('forgets an interrupted Start once a later one succeeded', async () => {
       const bodies: unknown[] = [];
       const answers = [

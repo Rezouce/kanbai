@@ -10,6 +10,8 @@ import {
   type TaskDetail,
   type TaskEdit,
   type TaskRef,
+  type StartOptions,
+  type StartResult,
   type TaskWritten,
 } from '@kanbai/core';
 import type { CommandContext, JsonOption } from './command-context.js';
@@ -19,7 +21,7 @@ import { exclusiveNegation } from './negation.js';
 import type { AttachOutput, SprintAddOutput, StartOutput } from './output.js';
 import { resolveRepo } from './refs.js';
 import type { CliServices } from './services.js';
-import { finishHint } from './text.js';
+import { finishHint, formatWarnings } from './text.js';
 
 interface CreateOptions extends JsonOption {
   readonly repo: string;
@@ -66,6 +68,14 @@ export function registerTaskCommands(program: Command, context: CommandContext):
         emitTask(options, result, text(result.task));
       },
     );
+  };
+
+  const startNext = async (options: JsonOption): Promise<TaskWritten> => {
+    const result = await (await getServices()).taskWorkflow.startNext();
+    if (!result.ok && 'warnings' in result.details && options.json !== true) {
+      runtime.stderr(formatWarnings(result.details.warnings));
+    }
+    return unwrap(result);
   };
 
   command(program, 'create', 'create a task')
@@ -137,22 +147,41 @@ export function registerTaskCommands(program: Command, context: CommandContext):
       );
     });
 
-  command(program, 'start <ref>', 'move a task to In progress and assign it to you')
+  command(program, 'start [ref]', 'move a task to In progress and assign it to you')
+    .addOption(
+      new Option(
+        '--next',
+        'start the first task of kanbai list still available, instead of <ref>',
+      ).conflicts(['takeOver', 'keepAssignee', 'alreadyStarted']),
+    )
     .option('--take-over', 'take the task from the person assigned to it')
     .option('--keep-assignee', 'start it and leave it assigned to the person assigned to it')
+    .option('--already-started', 'go on with a task that is already In progress')
     .action(
       async (
-        input: string,
-        options: JsonOption & { takeOver?: boolean; keepAssignee?: boolean },
+        input: string | undefined,
+        options: JsonOption & {
+          next?: boolean;
+          takeOver?: boolean;
+          keepAssignee?: boolean;
+          alreadyStarted?: boolean;
+        },
       ) => {
-        const takeOver = options.takeOver === true;
-        const keepAssignee = options.keepAssignee === true;
-        if (takeOver && keepAssignee) {
+        const startOptions = {
+          takeOver: options.takeOver === true,
+          keepAssignee: options.keepAssignee === true,
+          alreadyStarted: options.alreadyStarted === true,
+        };
+        if ((input !== undefined) === (options.next === true)) {
+          throw new UsageError('usage', 'Give exactly one of <ref> and --next.');
+        }
+        if (startOptions.takeOver && startOptions.keepAssignee) {
           throw new UsageError('usage', 'Give --take-over or --keep-assignee, not both.');
         }
-        const result = await onTask(input, (svc, ref) =>
-          svc.taskWorkflow.start(ref, { takeOver, keepAssignee }),
-        );
+        const result =
+          input === undefined
+            ? await startNext(options)
+            : await onTask(input, (svc, ref) => startWithRefusalHint(svc, ref, startOptions));
         const { task } = result;
         const output: StartOutput = {
           task,
@@ -334,6 +363,23 @@ export function registerTaskCommands(program: Command, context: CommandContext):
         );
       },
     );
+}
+
+async function startWithRefusalHint(
+  svc: CliServices,
+  ref: TaskRef,
+  options: StartOptions,
+): Promise<StartResult> {
+  const result = await svc.taskWorkflow.start(ref, options);
+  // Only a task assigned to nobody may be one this login half started: one assigned to it may be
+  // another agent's.
+  if (result.ok || result.code !== 'already-in-progress' || result.details.assignees.length > 0) {
+    return result;
+  }
+  return {
+    ...result,
+    message: `${result.message} If a start of yours failed on it, go on with it with --already-started.`,
+  };
 }
 
 /** `--dod-file` parsed, else the `--dod` values; undefined when neither is given. */

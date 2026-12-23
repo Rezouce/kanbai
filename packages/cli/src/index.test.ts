@@ -410,6 +410,7 @@ describe('kanbai list', () => {
       /acme\/api#1 {2}To do {2}ready {2}bugfix {2}high {2}3 SP {2}- {2}Add login rate limit/,
     );
     expect(text.stdout).not.toContain('acme/api#2');
+    expect(text.stdout).toContain('kanbai start --next');
     expect(text.stdout).toContain('To finish a task, open a pull/merge request');
 
     const output = await runJson<AvailableTasksOutput>(['list']);
@@ -423,6 +424,7 @@ describe('kanbai list', () => {
     await writeFile(join(dir, 'config.json'), JSON.stringify({ version: 1, repos: [] }));
     const text = await run(['list']);
     expect(text.stdout).toContain('No active sprint');
+    expect(text.stdout).not.toContain('kanbai start');
     const output = await runJson<AvailableTasksOutput>(['list']);
     expect(output).toMatchObject({ sprint: null, items: [] });
   });
@@ -853,9 +855,137 @@ describe('kanbai start', () => {
     expect(output.finish).toContain('Closes #1');
   });
 
+  it('refuses a task already In progress, unless --already-started', async () => {
+    const error = await runJsonError(['start', 'acme/api#2'], 1);
+    expect(error.code).toBe('already-in-progress');
+    expect(error.message).toContain('assigned to you (me)');
+    // Assigned to this login, it may be another agent's: no hint to go on with it.
+    expect(error.message).not.toContain('--already-started');
+
+    const output = await runJson<StartOutput>(['start', 'acme/api#2', '--already-started']);
+    expect(output.task).toMatchObject({ status: 'in-progress', assignee: { login: 'me' } });
+  });
+
+  it('suggests --already-started for a task In progress assigned to nobody', async () => {
+    const forge = createFakeForge(seed);
+    await forge.addLabels('acme/api', AVAILABLE, ['status:in-progress']);
+    const services = createKanbaiServices({
+      config: createFileUserConfigStore(join(dir, 'config.json')),
+      forgeProvider: () => forge,
+    });
+    const runtime = { services: () => Promise.resolve(services) };
+
+    const error = await runJsonError(['start', 'acme/api#1'], 1, runtime);
+    expect(error).toMatchObject({ code: 'already-in-progress', details: { assignees: [] } });
+    expect(error.message).toContain('assigned to nobody');
+    expect(error.message).toContain('go on with it with --already-started');
+  });
+
+  it('starts the first available task with --next, then refuses when none is left', async () => {
+    const forge = createFakeForge(seed);
+    const services = createKanbaiServices({
+      config: createFileUserConfigStore(join(dir, 'config.json')),
+      forgeProvider: () => forge,
+    });
+    const runtime = { services: () => Promise.resolve(services) };
+
+    const output = await runJson<StartOutput>(['start', '--next'], runtime);
+    expect(output.task).toMatchObject({ ref: 'acme/api#1', status: 'in-progress' });
+    expect(output.finish).toContain('Closes #1');
+    const refused = await runJsonError(['start', '--next'], 1, runtime);
+    expect(refused).toMatchObject({
+      code: 'no-available-task',
+      message: 'No task of Sprint 3 is available: none is To do, unassigned and not blocked.',
+    });
+
+    const list = await run(['list'], runtime);
+    expect(list.code).toBe(0);
+    expect(list.stdout).not.toContain('kanbai start');
+  });
+
+  it('refuses --next without an active sprint, with the repositories it could not read', async () => {
+    await writeFile(
+      join(dir, 'config.json'),
+      JSON.stringify({
+        version: 1,
+        repos: [{ forge: 'github', host: 'github.com', path: 'acme/no-rules' }],
+      }),
+    );
+    const text = await run(['start', '--next']);
+    expect(text).toMatchObject({ code: 1, stdout: '' });
+    expect(text.stderr).toContain('warning: github.com/acme/no-rules:');
+    expect(text.stderr).toContain('no active sprint');
+
+    const error = await runJsonError(['start', '--next'], 1);
+    expect(error).toMatchObject({
+      code: 'no-active-sprint',
+      details: { warnings: [{ code: 'missing-rules' }] },
+    });
+  });
+
+  it('exits 3 with the login command when --next cannot read the sprint', async () => {
+    const forge = createFakeForge(seed);
+    vi.spyOn(forge, 'listMilestones').mockRejectedValue(
+      new ForgeAuthError('Log in again.', { forge: 'github', host: 'github.com', status: 401 }),
+    );
+    const services = createKanbaiServices({
+      config: createFileUserConfigStore(join(dir, 'config.json')),
+      forgeProvider: () => forge,
+    });
+    const error = await runJsonError(['start', '--next'], 3, {
+      services: () => Promise.resolve(services),
+    });
+    expect(error).toMatchObject({
+      code: 'forge-auth',
+      details: { login: 'gh auth login --hostname github.com' },
+    });
+
+    // `kanbai list` warns about the same repository instead of failing.
+    const list = await run(['list'], { services: () => Promise.resolve(services) });
+    expect(list).toMatchObject({ code: 0 });
+    expect(list.stdout).toContain('No active sprint');
+    expect(list.stderr).toContain('warning: github.com/acme/api:');
+  });
+
+  it('exits 3 with start-incomplete, naming the task, when --next fails half way', async () => {
+    const forge = createFakeForge(seed);
+    vi.spyOn(forge, 'updateIssue').mockRejectedValue(
+      new ForgeError('github.com answered 502.', {
+        forge: 'github',
+        host: 'github.com',
+        status: 502,
+      }),
+    );
+    const services = createKanbaiServices({
+      config: createFileUserConfigStore(join(dir, 'config.json')),
+      forgeProvider: () => forge,
+    });
+
+    const error = await runJsonError(['start', '--next'], 3, {
+      services: () => Promise.resolve(services),
+    });
+    expect(error).toMatchObject({
+      code: 'start-incomplete',
+      details: { task: { repo: { path: 'acme/api' }, number: 1 } },
+    });
+    expect(error.message).toContain('kanbai start acme/api#1 --already-started');
+    expect(error.message).toContain('The forge answered: github.com answered 502.');
+  });
+
+  it.each([
+    [[]],
+    [['acme/api#1', '--next']],
+    [['--next', '--take-over']],
+    [['--next', '--keep-assignee']],
+    [['--next', '--already-started']],
+  ])('exits 2 on start %j', async (args) => {
+    expect((await runJsonError(['start', ...args], 2)).code).toBe('usage');
+  });
+
   it('refuses a task assigned to someone else, unless --take-over', async () => {
     const error = await runJsonError(['start', 'acme/api#5'], 1);
     expect(error.code).toBe('assigned-to-someone-else');
+    expect(error.message).not.toContain('--already-started');
 
     const output = await runJson<StartOutput>(['start', 'acme/api#5', '--take-over']);
     expect(output.task.assignee?.login).toBe('me');

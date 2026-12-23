@@ -54,7 +54,22 @@ front only when the CLI answers `ambiguous-repo`.
    pick another task when you took it from `kanbai list`; when you were told to work on this
    task, say so and stop. `--take-over` takes it anyway and `--keep-assignee` starts it for the person assigned; use
    them only when you were asked to.
+   Refused with `already-in-progress` when the task is already In progress for your login or for
+   nobody: another agent may be working on it. Pick another task, or say so and stop when you were
+   told to work on this one. `--already-started` goes on with it: use it only when you were asked
+   to, or when a `start` of yours failed with exit code 3 on that task (with `--next`, `details.task`
+   of `start-incomplete` names it) and running `kanbai start <ref>` again, without the option, is
+   refused with `details.assignees` empty. A task assigned to your login may be another agent's:
+   never go on with it on your own.
+   Two agents that start the same task at the same moment can still both succeed.
    `finish` in the output says how to finish this task.
+
+   When other agents may be picking tasks too, `kanbai start --next --json` replaces steps 1 and
+   3: it starts the first task of `kanbai list` still available and returns it in `task`. Then
+   read that task as in step 2; if it has anomalies, block it with the anomaly as the reason and
+   tell the user. `no-active-sprint` and `no-available-task` mean no task was found. When
+   `details.warnings` lists `unreachable` repositories, name them: they could not be read and may
+   have a task. Otherwise say there is nothing to take.
 
 4. **Work.** Make the change on a branch of the repository, with its tests.
 

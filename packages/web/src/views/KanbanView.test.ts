@@ -407,6 +407,102 @@ describe('KanbanView', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('shows the refusal of a task started meanwhile and reads the board again', async () => {
+    const { wrapper, boardUrls } = await mountView('/kanban', {
+      routes: {
+        'POST /api/tasks/github.com/acme/api/12/start': () =>
+          Response.json(
+            {
+              error: {
+                code: 'already-in-progress',
+                message: 'acme/api#12 is already In progress.',
+                details: { assignees: [] },
+              },
+            },
+            { status: 409 },
+          ),
+      },
+    });
+
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'acme/api#12 was started meanwhile, and nobody is assigned to it.',
+    );
+    expect(dialog()).toBeNull();
+    expect(boardUrls).toHaveLength(2);
+  });
+
+  it('finishes on the next drag a start the forge interrupted, for that card only', async () => {
+    const other = task({ number: 16, title: 'Another one' });
+    const refuse = (code: string, status: number) =>
+      Response.json({ error: { code, message: code, details: { assignees: [] } } }, { status });
+    const answers = [
+      () => refuse('forge-error', 502),
+      () => refuse('already-in-progress', 409),
+      () => Response.json(written('acme/api#12')),
+    ];
+    const { wrapper, bodies } = await mountView('/kanban', {
+      body: { sprint: SPRINT, tasks: [...TASKS, other], sprintWarnings: [], warnings: [] },
+      routes: {
+        'POST /api/tasks/github.com/acme/api/12/start': () =>
+          (answers.shift() ?? (() => refuse('unexpected', 500)))(),
+        'POST /api/tasks/github.com/acme/api/16/start': () => refuse('already-in-progress', 409),
+      },
+    });
+
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+    await drop(wrapper, 'acme/api#16', 'in-progress');
+    expect(bodies.map((entry) => entry.body)).toEqual([{}, {}]);
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+
+    expect(bodies.slice(2).map((entry) => entry.body)).toEqual([{}, { alreadyStarted: true }]);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it('closes the take-over dialog when the task was started meanwhile, and says so', async () => {
+    const answers = [
+      { code: 'assigned-to-someone-else', details: { assignees: [{ login: 'bob' }] } },
+      { code: 'already-in-progress', details: { assignees: [{ login: 'me' }] } },
+    ];
+    const { wrapper } = await mountView('/kanban', {
+      routes: {
+        'POST /api/tasks/github.com/acme/api/12/start': () => {
+          const error = answers.shift();
+          return Response.json({ error: { ...error, message: error?.code } }, { status: 409 });
+        },
+      },
+    });
+
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+    inDialog<HTMLButtonElement>('take-over-confirm')?.click();
+    await flushPromises();
+
+    expect(dialog()).toBeNull();
+    expect(wrapper.get('[role="alert"]').text()).toContain(
+      'acme/api#12 was started meanwhile with your login',
+    );
+  });
+
+  it('keeps the take-over dialog of a card open when the move of another card fails', async () => {
+    const refuse = (code: string, details: unknown) => () =>
+      Response.json({ error: { code, message: code, details } }, { status: 409 });
+    const { wrapper } = await mountView('/kanban', {
+      routes: {
+        'POST /api/tasks/github.com/acme/api/12/start': refuse('assigned-to-someone-else', {
+          assignees: [{ login: 'bob' }],
+        }),
+        'POST /api/tasks/github.com/acme/api/13/todo': refuse('task-closed', null),
+      },
+    });
+
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+    await drop(wrapper, 'acme/api#13', 'todo');
+
+    expect(inDialog('take-over-message')?.textContent).toContain('assigned to bob');
+    expect(wrapper.get('[role="alert"]').text()).toContain('task-closed');
+  });
+
   it('starts a task assigned to someone else and keeps the assignee when asked', async () => {
     const route = 'POST /api/tasks/github.com/acme/api/12/start';
     const { wrapper, bodies, boardUrls } = await mountView('/kanban', {

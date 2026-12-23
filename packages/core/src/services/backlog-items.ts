@@ -130,6 +130,22 @@ export function toItem(
   };
 }
 
+/**
+ * Whether an agent may take a task: To do, unassigned and not blocked, in the sprint whose
+ * milestone is `milestone`.
+ */
+export function isAvailable(
+  task: Pick<BacklogItem, 'milestone' | 'status' | 'assignee' | 'blocked'>,
+  milestone: string,
+): boolean {
+  return (
+    task.milestone === milestone &&
+    task.status === 'todo' &&
+    task.assignee === null &&
+    !task.blocked
+  );
+}
+
 /** Whether an item passes the backlog filters. `team` is the user's: sprint filters name its sprints. */
 export function matches(
   filters: BacklogFilters,

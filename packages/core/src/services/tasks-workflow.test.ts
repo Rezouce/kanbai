@@ -8,10 +8,15 @@ import {
 } from '../domain/sprint-records.js';
 import type { RepoRef, TaskRef } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
-import type { FakeForgeSeed } from '../forge/fake-forge-seed.js';
+import type { FakeForgeSeed, FakeIssueSeed } from '../forge/fake-forge-seed.js';
+import { ForgeAuthError, ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import { createRepositoryService } from './repositories.js';
 import { createTaskReadService } from './tasks-read.js';
-import { createTaskWorkflowService, type TaskWorkflowService } from './tasks-workflow.js';
+import {
+  StartIncompleteError,
+  createTaskWorkflowService,
+  type TaskWorkflowService,
+} from './tasks-workflow.js';
 
 const RULES_YAML = `version: 1
 types:
@@ -126,10 +131,10 @@ function memoryStore(initial: UserConfig): UserConfigStore {
   };
 }
 
-function setup() {
-  const forge: FakeForge = createFakeForge(seed, { now: START });
+function setup(forgeSeed: FakeForgeSeed = seed, repos: RepoRef[] = [API]) {
+  const forge: FakeForge = createFakeForge(forgeSeed, { now: START });
   forge.advance(HOUR);
-  const config = memoryStore({ ...emptyUserConfig(), repos: [API] });
+  const config = memoryStore({ ...emptyUserConfig(), repos });
   const forgeProvider = () => forge;
   const repositories = createRepositoryService({
     config,
@@ -145,7 +150,17 @@ function setup() {
     (await issue(number)).assignees.map((user) => user.login);
   const comments = async (number: number) =>
     (await forge.listComments('acme/api', number)).map((comment) => comment.body);
-  return { forge, service, taskReads, invalidate, issue, labels, assignees, comments };
+  return {
+    forge,
+    repositories,
+    service,
+    taskReads,
+    invalidate,
+    issue,
+    labels,
+    assignees,
+    comments,
+  };
 }
 
 const task = (number: number): TaskRef => ({ repo: API, number });
@@ -268,6 +283,323 @@ describe('start', () => {
   });
 });
 
+describe('start on a task already In progress', () => {
+  it('refuses the second of two starts with the same login, and writes nothing', async () => {
+    const { forge, service, taskReads } = setup();
+    await written(service.start(task(TODO)));
+    const update = vi.spyOn(forge, 'updateIssue');
+    const addLabels = vi.spyOn(forge, 'addLabels');
+
+    const refused = await service.start(task(TODO));
+
+    expect(refused).toMatchObject({
+      ok: false,
+      code: 'already-in-progress',
+      message: expect.stringContaining('assigned to you (me)') as string,
+      details: { task: task(TODO), assignees: [{ login: 'me' }] },
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect(addLabels).not.toHaveBeenCalled();
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({ task: { status: 'in-progress' } });
+  });
+
+  it('decides on the issue as the forge has it, and drops the cached reads it contradicts', async () => {
+    const { forge, service, taskReads } = setup();
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({ task: { status: 'todo' } });
+    await forge.addLabels('acme/api', TODO, ['status:in-progress']);
+
+    expect(await service.start(task(TODO))).toMatchObject({
+      code: 'already-in-progress',
+      message: expect.stringContaining('assigned to nobody') as string,
+      details: { assignees: [] },
+    });
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({ task: { status: 'in-progress' } });
+  });
+
+  it('goes on with it with alreadyStarted', async () => {
+    const { service } = setup();
+    const { task: detail } = await written(
+      service.start(task(IN_PROGRESS), { alreadyStarted: true }),
+    );
+    expect(detail).toMatchObject({ status: 'in-progress', assignee: { login: 'me' } });
+  });
+
+  it('refuses it when paused, takeOver or keepAssignee given: nobody else has it', async () => {
+    const { service, labels } = setup();
+    await written(service.pause(task(IN_PROGRESS)));
+    for (const options of [{}, { takeOver: true }, { keepAssignee: true }]) {
+      expect(await service.start(task(IN_PROGRESS), options)).toMatchObject({
+        code: 'already-in-progress',
+      });
+    }
+    expect(await labels(IN_PROGRESS)).toContain('paused');
+  });
+
+  it('goes on with it with keepAssignee and alreadyStarted, keeping the assignees', async () => {
+    const { forge, service, assignees } = setup();
+    await forge.addLabels('acme/api', BOBS, ['status:in-progress']);
+    for (const number of [IN_PROGRESS, BOBS]) {
+      const before = await assignees(number);
+      const { task: detail } = await written(
+        service.start(task(number), { keepAssignee: true, alreadyStarted: true }),
+      );
+      expect(detail.status).toBe('in-progress');
+      expect(await assignees(number)).toEqual(before);
+    }
+  });
+
+  it("refuses someone else's with assigned-to-someone-else, unless takeOver or keepAssignee", async () => {
+    const { forge, service, assignees } = setup();
+    await forge.addLabels('acme/api', BOBS, ['status:in-progress']);
+    for (const options of [{}, { alreadyStarted: true }]) {
+      expect(await service.start(task(BOBS), options)).toMatchObject({
+        code: 'assigned-to-someone-else',
+      });
+    }
+    await written(service.start(task(BOBS), { keepAssignee: true }));
+    expect(await assignees(BOBS)).toEqual(['bob']);
+    await written(service.start(task(BOBS), { takeOver: true }));
+    expect(await assignees(BOBS)).toEqual(['me']);
+  });
+});
+
+describe('startNext', () => {
+  const sprintIssue = (number: number, extra: Partial<FakeIssueSeed> = {}): FakeIssueSeed => ({
+    number,
+    title: `Issue ${String(number)}`,
+    body: BODY,
+    labels: LABELS,
+    milestone: 'Sprint 4',
+    createdAt: START,
+    ...extra,
+  });
+  const sprintSeed = (
+    issues: readonly FakeIssueSeed[],
+    milestones = [{ title: 'Sprint 4' }],
+  ): FakeForgeSeed => ({
+    ...seed,
+    repos: [
+      { path: 'acme/api', files: { '.kanbai.yaml': RULES_YAML }, milestones, issues },
+      { path: 'acme/other' },
+    ],
+  });
+  const OPEN = [
+    sprintIssue(1),
+    sprintIssue(2, { labels: ['type:documentation', 'priority:high'] }),
+    sprintIssue(3),
+  ];
+
+  it('starts the tasks in the order of the list, one per call, until none is left', async () => {
+    const { service, taskReads } = setup(
+      sprintSeed([...OPEN, sprintIssue(4, { labels: [...LABELS, 'blocked'] })]),
+    );
+    const listed = (await taskReads.listAvailableForAgents()).items.map((item) => item.number);
+    expect(listed).toEqual([2, 1, 3]);
+
+    const started: number[] = [];
+    while (started.length < listed.length) {
+      const { task: detail } = await written(service.startNext());
+      expect(detail).toMatchObject({ status: 'in-progress', assignee: { login: 'me' } });
+      started.push(detail.number);
+    }
+    expect(started).toEqual(listed);
+    expect(await service.startNext()).toMatchObject({
+      ok: false,
+      code: 'no-available-task',
+      details: { sprint: 4, team: null, warnings: [] },
+    });
+  });
+
+  it.each<[string, (forge: FakeForge) => Promise<unknown>]>([
+    ['started', (forge) => forge.addLabels('acme/api', 2, ['status:in-progress'])],
+    ['assigned to me', (forge) => forge.updateIssue('acme/api', 2, { assignee: 'me' })],
+    ['assigned to someone else', (forge) => forge.updateIssue('acme/api', 2, { assignee: 'bob' })],
+    ['blocked', (forge) => forge.addLabels('acme/api', 2, ['blocked'])],
+    ['closed', (forge) => forge.updateIssue('acme/api', 2, { state: 'closed' })],
+    ['taken out of the sprint', (forge) => forge.updateIssue('acme/api', 2, { milestone: null })],
+  ])('goes on with the next task when the first was %s since the list', async (_, change) => {
+    const { forge, service, taskReads, issue } = setup(sprintSeed(OPEN));
+    await taskReads.listAvailableForAgents();
+    await change(forge);
+    const changed = await issue(2);
+
+    const { task: detail } = await written(service.startNext());
+
+    expect(detail.number).toBe(1);
+    expect(await issue(2)).toEqual(changed);
+  });
+
+  it('goes on with the next task when the first was deleted since the list', async () => {
+    const { forge, service, taskReads } = setup(sprintSeed(OPEN));
+    await taskReads.listAvailableForAgents();
+    vi.spyOn(forge, 'getIssue').mockRejectedValueOnce(
+      new ForgeNotFoundError('gone', { forge: 'github', host: 'github.com', status: 404 }),
+    );
+
+    expect((await written(service.startNext())).task.number).toBe(1);
+  });
+
+  it('throws the forge error, not no-active-sprint, when the sprint could not be read', async () => {
+    const { forge, service } = setup(sprintSeed(OPEN));
+    const expired = new ForgeAuthError('Log in again.', {
+      forge: 'github',
+      host: 'github.com',
+      status: 401,
+    });
+    vi.spyOn(forge, 'listMilestones').mockRejectedValue(expired);
+    await expect(service.startNext()).rejects.toBe(expired);
+  });
+
+  it.each<[string, (forge: FakeForge, error: Error) => void]>([
+    [
+      'every read of the forge',
+      (forge, error) => {
+        for (const method of [
+          'listOpenIssues',
+          'readFile',
+          'listMilestones',
+          'getIssue',
+        ] as const) {
+          vi.spyOn(forge, method).mockRejectedValue(error);
+        }
+      },
+    ],
+    [
+      'the backlog of the repository holding the sprint',
+      (forge, error) => {
+        const listOpenIssues = forge.listOpenIssues.bind(forge);
+        vi.spyOn(forge, 'listOpenIssues').mockImplementation((path) =>
+          path === 'acme/api' ? Promise.reject(error) : listOpenIssues(path),
+        );
+      },
+    ],
+  ])('throws the forge error, not no-active-sprint, when %s fails', async (_, fail) => {
+    const { forge, service } = setup(sprintSeed(OPEN), [API, OTHER]);
+    const expired = new ForgeAuthError('Log in again.', {
+      forge: 'github',
+      host: 'github.com',
+      status: 401,
+    });
+    fail(forge, expired);
+    await expect(service.startNext()).rejects.toBe(expired);
+  });
+
+  it('still throws a forge error when the repository answers again meanwhile', async () => {
+    const { forge, service, labels } = setup(sprintSeed(OPEN));
+    vi.spyOn(forge, 'listMilestones').mockRejectedValueOnce(
+      new ForgeError('github.com answered 502.', {
+        forge: 'github',
+        host: 'github.com',
+        status: 502,
+      }),
+    );
+    const error = await service.startNext().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ForgeError);
+    expect((error as Error).message).toContain('github.com answered 502.');
+    expect(await labels(2)).not.toContain('status:in-progress');
+  });
+
+  it('stops on a refusal of the repository when reading a task, without starting another one', async () => {
+    const { forge, repositories, service, taskReads, labels } = setup(sprintSeed(OPEN));
+    // The list as it was read, before the rules of acme/api broke.
+    const listed = await taskReads.listAvailableForAgents();
+    vi.spyOn(taskReads, 'listAvailableForAgents').mockResolvedValue(listed);
+    repositories.refresh();
+    vi.spyOn(forge, 'readFile').mockResolvedValue('version: [');
+
+    expect(await service.startNext()).toMatchObject({ ok: false, code: 'invalid-rules' });
+    for (const number of [1, 2, 3]) {
+      expect(await labels(number)).not.toContain('status:in-progress');
+    }
+  });
+
+  it('stops on a forge error when reading a task, without starting another one', async () => {
+    const { forge, service, taskReads, labels } = setup(sprintSeed(OPEN));
+    await taskReads.listAvailableForAgents();
+    const down = new ForgeError('down', { forge: 'github', host: 'github.com', status: 502 });
+    vi.spyOn(forge, 'getIssue').mockRejectedValueOnce(down);
+
+    await expect(service.startNext()).rejects.toBe(down);
+    for (const number of [1, 2, 3]) {
+      expect(await labels(number)).not.toContain('status:in-progress');
+    }
+  });
+
+  it('names the task when the forge fails half way, without starting another one', async () => {
+    const { forge, service, labels } = setup(sprintSeed(OPEN));
+    vi.spyOn(forge, 'updateIssue').mockRejectedValueOnce(
+      new ForgeError('github.com answered 502.', {
+        forge: 'github',
+        host: 'github.com',
+        status: 502,
+      }),
+    );
+
+    const error = await service.startNext().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(StartIncompleteError);
+    expect(error).toMatchObject({ task: task(2), status: 502 });
+    expect(await labels(2)).toContain('status:in-progress');
+    expect(await labels(1)).not.toContain('status:in-progress');
+  });
+
+  it('refuses without an active sprint, and keeps the repository warnings either way', async () => {
+    const warnings = [{ repo: OTHER, code: 'missing-rules' }];
+    const none = setup(sprintSeed([], []), [API, OTHER]);
+    expect(await none.service.startNext()).toMatchObject({
+      ok: false,
+      code: 'no-active-sprint',
+      details: { team: null, warnings },
+    });
+
+    const one = setup(sprintSeed([sprintIssue(1)]), [API, OTHER]);
+    expect(await written(one.service.startNext())).toMatchObject({ warnings });
+    expect(await one.service.startNext()).toMatchObject({
+      code: 'no-available-task',
+      details: { warnings },
+    });
+  });
+
+  it('starts a task of the repositories that answer, then names the one that does not', async () => {
+    const base = sprintSeed([sprintIssue(1)]);
+    const { forge, service } = setup(
+      {
+        ...base,
+        repos: [
+          ...(base.repos ?? []).filter((repo) => repo.path !== 'acme/other'),
+          {
+            path: 'acme/other',
+            files: { '.kanbai.yaml': RULES_YAML },
+            milestones: [{ title: 'Sprint 4' }],
+            issues: [sprintIssue(7)],
+          },
+        ],
+      },
+      [API, OTHER],
+    );
+    const listOpenIssues = forge.listOpenIssues.bind(forge);
+    vi.spyOn(forge, 'listOpenIssues').mockImplementation((path, ...rest) =>
+      path === 'acme/other'
+        ? Promise.reject(
+            new ForgeError('github.com answered 502.', {
+              forge: 'github',
+              host: 'github.com',
+              status: 502,
+            }),
+          )
+        : listOpenIssues(path, ...rest),
+    );
+    const warnings = [{ repo: OTHER, code: 'unreachable' }];
+
+    expect(await written(service.startNext())).toMatchObject({ task: { number: 1 }, warnings });
+    expect(await service.startNext()).toMatchObject({
+      code: 'no-available-task',
+      message: expect.stringMatching(/could not be read and may have one: .*acme\/other/) as string,
+      details: { warnings },
+    });
+  });
+});
+
 describe('status changes', () => {
   it('moveToTodo removes status:in-progress and keeps the assignee', async () => {
     const { service, labels, assignees } = setup();
@@ -384,7 +716,10 @@ describe('pause and resume', () => {
   });
 
   it.each([
-    ['start', (service: TaskWorkflowService, ref: TaskRef) => service.start(ref)],
+    [
+      'start',
+      (service: TaskWorkflowService, ref: TaskRef) => service.start(ref, { alreadyStarted: true }),
+    ],
     ['moveToTodo', (service: TaskWorkflowService, ref: TaskRef) => service.moveToTodo(ref)],
     ['markDone', (service: TaskWorkflowService, ref: TaskRef) => service.markDone(ref)],
     ['abandon', (service: TaskWorkflowService, ref: TaskRef) => service.abandon(ref, 'Reason')],

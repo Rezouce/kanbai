@@ -1,6 +1,6 @@
 import type { InferResponseType } from 'hono/client';
 import { z } from 'zod';
-import type { ApiClient } from '../../api.js';
+import { ApiError, type ApiClient } from '../../api.js';
 import type { PillTone } from '../ui/pill.js';
 import { FORGE_NAMES, repoHostPath, type RepoRef } from '../repositories/repositories.js';
 import { sprintTitle } from '@kanbai/sprint-planning';
@@ -16,6 +16,19 @@ const assigneesSchema = z.object({ assignees: z.array(z.object({ login: z.string
 export function assigneesOf(details: unknown): string[] {
   const parsed = assigneesSchema.safeParse(details);
   return parsed.success ? parsed.data.assignees.map((user) => user.login) : [];
+}
+
+/**
+ * The error a Start shows: a 409 `already-in-progress` gets a message for the web, since the
+ * server's speaks to the agents of the CLI. Any other error is returned as it is.
+ */
+export function startErrorShown(error: ApiError, ref: string): ApiError {
+  if (error.code !== 'already-in-progress') return error;
+  const message =
+    assigneesOf(error.details).length > 0
+      ? `${ref} was started meanwhile with your login: someone, or another agent, may be working on it.`
+      : `${ref} was started meanwhile, and nobody is assigned to it. Someone may be working on it: check first, then Assign me on the task screen takes it.`;
+  return new ApiError(error.status, error.code, message, error.details);
 }
 
 /** Body of every route that reads or writes one task: `{ task, warnings }`. */

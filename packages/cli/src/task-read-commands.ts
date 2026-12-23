@@ -29,12 +29,11 @@ export function registerTaskReadCommands(program: Command, context: CommandConte
         ? 'No active sprint: no task is available.\n'
         : `${sprintName(result.sprint, result.team)}: tasks To do, unassigned and not blocked.\n`;
     const body = result.sprint === null ? '' : formatItems(result.items);
-    emit(
-      options,
-      output,
-      `${header}${body}\nStart one with: kanbai start <ref>\n${finishHint()}\n`,
-      result.warnings,
-    );
+    const startHint =
+      result.items.length === 0
+        ? ''
+        : 'Start one with: kanbai start <ref>, or the first one with: kanbai start --next\n';
+    emit(options, output, `${header}${body}\n${startHint}${finishHint()}\n`, result.warnings);
   });
 
   const backlogCommand = addKanbanFilterOptions(

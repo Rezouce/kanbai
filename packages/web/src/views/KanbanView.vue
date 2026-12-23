@@ -19,7 +19,14 @@ import {
 } from '../components/kanban/kanban.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
 import TakeOverDialog from '../components/task/TakeOverDialog.vue';
-import { assigneesOf, taskEndpoint, taskParam, taskPath } from '../components/task/task.js';
+import {
+  assigneesOf,
+  startErrorShown,
+  taskEndpoint,
+  taskParam,
+  taskPath,
+} from '../components/task/task.js';
+import { useResumableStart } from '../components/task/useResumableStart.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppLinkButton from '../components/ui/AppLinkButton.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
@@ -56,6 +63,7 @@ const dragOver = ref<ColumnKey | null>(null);
 const takeOver = shallowRef<{ item: KanbanItem; from: readonly string[] } | null>(null);
 const takeOverError = shallowRef<ApiError | null>(null);
 const writes = useApi();
+const startTask = useResumableStart(writes.send);
 const actionError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
 const notice = ref<{ text: string; link: string } | null>(null);
@@ -171,23 +179,33 @@ async function move(
   actionError.value = null;
   const param = taskParam(item);
   try {
-    await writes.send((api) =>
-      to === 'in-progress'
-        ? taskEndpoint(api).start.$post({ param, json: startOptions(assigned) })
-        : to === 'todo'
+    if (to === 'in-progress') {
+      await (assigned === null
+        ? startTask(item)
+        : writes.send((api) =>
+            taskEndpoint(api).start.$post({ param, json: startOptions(assigned) }),
+          ));
+    } else {
+      await writes.send((api) =>
+        to === 'todo'
           ? taskEndpoint(api).todo.$post({ param })
           : taskEndpoint(api).done.$post({ param }),
-    );
+      );
+    }
   } catch (failure) {
-    const error = ApiError.from(failure);
+    const error = startErrorShown(ApiError.from(failure), item.ref);
     withMove(item.ref, null);
     if (error.code === 'assigned-to-someone-else' && !takingOver) {
       takeOverError.value = null;
       takeOver.value = { item, from: assigneesOf(error.details) };
       return;
     }
-    if (takingOver) takeOverError.value = error;
-    else actionError.value = error;
+    if (takingOver && error.code !== 'already-in-progress') {
+      takeOverError.value = error;
+    } else {
+      if (takingOver) takeOver.value = null;
+      actionError.value = error;
+    }
     void loadBoard();
     return;
   }
@@ -205,10 +223,8 @@ async function move(
   withMove(item.ref, null);
 }
 
-function startOptions(assigned: 'take-over' | 'keep' | null) {
-  if (assigned === 'take-over') return { takeOver: true };
-  if (assigned === 'keep') return { keepAssignee: true };
-  return {};
+function startOptions(assigned: 'take-over' | 'keep') {
+  return assigned === 'take-over' ? { takeOver: true } : { keepAssignee: true };
 }
 
 /** Starts the task assigned to someone else: assigned to the current user, or as it is. */

@@ -11,7 +11,7 @@ import {
   formatBlockedComment,
   formatUnblockedComment,
 } from '../domain/sprint-records.js';
-import { deriveStatus, sameLogin } from '../domain/task.js';
+import { deriveStatus, deriveTask, sameLogin } from '../domain/task.js';
 import type {
   ForgeUser,
   NativeStatus,
@@ -19,9 +19,19 @@ import type {
   RepoRef,
   TaskRef,
 } from '../domain/types.js';
+import { ForgeError } from '../forge/errors.js';
 import type { IssueUpdate } from '../forge/forge-client.js';
-import { refusal, type Refusal } from './common.js';
+import { isAvailable } from './backlog-items.js';
+import {
+  describeRepo,
+  forgeErrorContext,
+  refusal,
+  uniqueRepoWarnings,
+  type Refusal,
+  type RepoWarning,
+} from './common.js';
 import { nativeStatusToSet } from './native-status.js';
+import { sprintMilestoneTitle } from './sprint-model.js';
 import {
   createTaskAccessor,
   refusingUnknownAssignee,
@@ -31,6 +41,7 @@ import {
   type TaskWriteResult,
   type TaskWritten,
 } from './task-access.js';
+import type { TaskReadService } from './tasks-read.js';
 
 /** Someone else is assigned to the task: starting it would take it from them. */
 export type AssignedToSomeoneElseRefusal = Refusal<
@@ -43,6 +54,46 @@ export type AssignedToSomeoneElseRefusal = Refusal<
     readonly currentUser: string;
   }
 >;
+
+/**
+ * The task is already In progress, for the current user or for nobody: someone may be working on
+ * it, another agent with the same login for example.
+ */
+export type AlreadyInProgressRefusal = Refusal<
+  'already-in-progress',
+  { readonly task: TaskRef; readonly assignees: readonly ForgeUser[] }
+>;
+
+/** No task of the active sprint is To do, unassigned and not blocked (any more). */
+export type NoAvailableTaskRefusal = Refusal<
+  'no-available-task',
+  {
+    readonly sprint: number;
+    readonly team: string | null;
+    /** Warnings of the read, among them the `unreachable` repositories that may have a task. */
+    readonly warnings: readonly RepoWarning[];
+  }
+>;
+
+/**
+ * The forge failed while `startNext` was starting `task`, which may be In progress already.
+ * Nothing is rolled back, and no other task was started.
+ */
+export class StartIncompleteError extends ForgeError {
+  override readonly name: string = 'StartIncompleteError';
+  readonly task: TaskRef;
+
+  constructor(task: TaskRef, cause: ForgeError) {
+    super(
+      `Starting ${task.repo.path}#${String(task.number)} failed, and it may be In progress ` +
+        'already: check it before starting another task. If it is In progress and assigned to ' +
+        `nobody, finish with: kanbai start ${task.repo.path}#${String(task.number)} ` +
+        `--already-started. The forge answered: ${cause.message}`,
+      forgeErrorContext(cause, task.repo),
+    );
+    this.task = task;
+  }
+}
 
 /** `takeOver` and `keepAssignee` were both given to `start`: they ask for opposite things. */
 export type ConflictingStartOptionsRefusal = Refusal<
@@ -83,7 +134,18 @@ export type PauseResult = TaskWriteResult<
 >;
 export type ResumeResult = TaskWriteResult<TaskAccessRefusal | NotPausedRefusal>;
 export type StartResult = TaskWriteResult<
-  TaskAccessRefusal | AssignedToSomeoneElseRefusal | ConflictingStartOptionsRefusal
+  | TaskAccessRefusal
+  | AssignedToSomeoneElseRefusal
+  | AlreadyInProgressRefusal
+  | ConflictingStartOptionsRefusal
+>;
+export type StartNextResult = TaskWriteResult<
+  | TaskAccessRefusal
+  | Refusal<
+      'no-active-sprint',
+      { readonly team: string | null; readonly warnings: readonly RepoWarning[] }
+    >
+  | NoAvailableTaskRefusal
 >;
 export type AssignResult = TaskWriteResult<TaskAccessRefusal | InvalidAssigneeRefusal>;
 export type BlockResult = TaskWriteResult<
@@ -107,16 +169,24 @@ export interface StartOptions {
    * `conflicting-start-options` together with `takeOver`.
    */
   readonly keepAssignee?: boolean;
+  /**
+   * Go on with a task that is already In progress for the current user or for nobody, instead of
+   * refusing it with `already-in-progress`. Default false. Says nothing of a task assigned to
+   * someone else, which still needs `takeOver` or `keepAssignee`.
+   */
+  readonly alreadyStarted?: boolean;
 }
 
-export type TaskWorkflowServiceOptions = TaskAccessOptions;
+export interface TaskWorkflowServiceOptions extends TaskAccessOptions {
+  readonly taskReads: Pick<TaskReadService, 'getTask' | 'invalidate' | 'listAvailableForAgents'>;
+}
 
 /**
  * Status, assignment, blocking, abandoning and commenting. The forge is the authority: there is
- * no transition restriction, any action works from any status. Business refusals are returned,
- * forge errors are thrown as `ForgeError`. After each action, the repository's cached reads are
- * invalidated and the task is read again with `TaskReadService.getTask`, which synchronizes its
- * readiness.
+ * no transition restriction, any action works from any status, except that Start must be told when
+ * the task is already In progress. Business refusals are returned, forge errors are thrown as
+ * `ForgeError`. After each action, the repository's cached reads are invalidated and the task is
+ * read again with `TaskReadService.getTask`, which synchronizes its readiness.
  *
  * Closing and reopening keep the status labels coherent with the derived status: an issue that
  * is reopened, started or marked Done loses `abandoned`, so that closing it again later does not
@@ -138,8 +208,23 @@ export interface TaskWorkflowService {
    * unless `takeOver`: the current user then becomes the only assignee, or `keepAssignee`: the
    * assignees are left as they are. Giving both is refused with `conflicting-start-options`,
    * before the forge is read.
+   *
+   * A task already In progress (label or native status) that is not someone else's is refused with
+   * `already-in-progress`, unless `alreadyStarted`. The issue is read from the forge, not from
+   * the cached reads, but the forges have no atomic check and write: two starts at the same
+   * moment can both succeed.
    */
   start(ref: TaskRef, options?: StartOptions): Promise<StartResult>;
+  /**
+   * Starts the first task of `TaskReadService.listAvailableForAgents`. Each task is read again
+   * from the forge first, and the next one is tried when it is not available any more. Refused
+   * with `no-active-sprint` or `no-available-task`. When no active sprint is found and a repository
+   * could not be read, the error of that read is thrown: the sprint may be there. Any other
+   * refusal or error stops there, so that one call never starts two tasks: a forge failure during
+   * the start itself is thrown as
+   * `StartIncompleteError`, which names the task.
+   */
+  startNext(): Promise<StartNextResult>;
   /**
    * Pauses the time tracking of an In progress task: adds `paused`. Refused with
    * `not-in-progress` for a task in another status, `already-paused` when it is paused.
@@ -191,6 +276,7 @@ export interface TaskWorkflowService {
 export function createTaskWorkflowService(
   options: TaskWorkflowServiceOptions,
 ): TaskWorkflowService {
+  const { taskReads } = options;
   const { openRepo, openTask, afterWrite, writeTask } = createTaskAccessor(options);
 
   /**
@@ -265,6 +351,21 @@ export function createTaskWorkflowService(
   const categoryOf = (issue: TaskAccess['issue']): NativeStatusCategory | null =>
     issue.status?.category ?? null;
 
+  const setInProgress = async (access: TaskAccess, assignee?: string): Promise<TaskWritten> => {
+    const status = await nativeTarget(
+      access,
+      ['in-progress'],
+      (issue) => issue.state === 'open' && isNativeInProgress(issue.status),
+    );
+    return apply(access, {
+      state: 'open',
+      ...(assignee === undefined ? {} : { assignee }),
+      ...(status === undefined
+        ? { add: [IN_PROGRESS_LABEL], remove: [ABANDONED_LABEL, PAUSED_LABEL] }
+        : { status, remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL, PAUSED_LABEL] }),
+    });
+  };
+
   return {
     async start(ref, startOptions = {}) {
       if (startOptions.takeOver === true && startOptions.keepAssignee === true) {
@@ -288,18 +389,61 @@ export function createTaskWorkflowService(
           { task: access.ref, assignees: others, currentUser: me },
         );
       }
-      const status = await nativeTarget(
-        access,
-        ['in-progress'],
-        (issue) => issue.state === 'open' && isNativeInProgress(issue.status),
-      );
-      return apply(access, {
-        state: 'open',
-        ...(keep ? {} : { assignee: me }),
-        ...(status === undefined
-          ? { add: [IN_PROGRESS_LABEL], remove: [ABANDONED_LABEL, PAUSED_LABEL] }
-          : { status, remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL, PAUSED_LABEL] }),
+      if (
+        others.length === 0 &&
+        startOptions.alreadyStarted !== true &&
+        deriveStatus(access.issue) === 'in-progress'
+      ) {
+        // The caller may have offered Start from cached reads that this issue contradicts.
+        taskReads.invalidate(access.repo);
+        const { assignees } = access.issue;
+        const holder = assignees.length === 0 ? 'assigned to nobody' : `assigned to you (${me})`;
+        return refusal(
+          'already-in-progress',
+          `${access.repo.path}#${String(access.issue.number)} is already In progress, ${holder}. Someone, or another agent with your login, may be working on it: check before going on with it, or pick another task.`,
+          { task: access.ref, assignees },
+        );
+      }
+      return setInProgress(access, keep ? undefined : me);
+    },
+
+    async startNext() {
+      const { sprint, team, items, warnings } = await taskReads.listAvailableForAgents({
+        throwWhenSprintUnread: true,
       });
+      if (sprint === null) {
+        return refusal('no-active-sprint', 'There is no active sprint: no task is available.', {
+          team,
+          warnings,
+        });
+      }
+      const milestone = sprintMilestoneTitle(sprint, team);
+      for (const item of items) {
+        const access = await openTask({ repo: item.repo, number: item.number });
+        if (!access.ok) {
+          if (access.code === 'task-not-found') continue;
+          return access;
+        }
+        if (!isAvailable(deriveTask(access.issue, []), milestone)) continue;
+        const me = await currentLogin(access);
+        try {
+          const started = await setInProgress(access, me);
+          return { ...started, warnings: uniqueRepoWarnings([...warnings, ...started.warnings]) };
+        } catch (error) {
+          if (error instanceof ForgeError) throw new StartIncompleteError(access.ref, error);
+          throw error;
+        }
+      }
+      const unread = warnings
+        .filter((warning) => warning.code === 'unreachable')
+        .map((warning) => describeRepo(warning.repo));
+      return refusal(
+        'no-available-task',
+        unread.length === 0
+          ? `No task of ${milestone} is available: none is To do, unassigned and not blocked.`
+          : `No available task of ${milestone} was found, but these repositories could not be read and may have one: ${unread.join(', ')}.`,
+        { sprint, team, warnings },
+      );
     },
 
     async pause(ref) {

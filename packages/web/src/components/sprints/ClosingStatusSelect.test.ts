@@ -120,7 +120,7 @@ describe('ClosingStatusSelect', () => {
     await select(wrapper).setValue('in-progress');
     await flushPromises();
 
-    expect(bodies).toEqual([{ keepAssignee: true }]);
+    expect(bodies).toEqual([{ keepAssignee: true, alreadyStarted: true }]);
     expect(wrapper.emitted('changed')?.at(-1)).toEqual([
       { status: 'in-progress', assignee: 'alice' },
     ]);

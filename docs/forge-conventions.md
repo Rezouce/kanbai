@@ -101,7 +101,7 @@ A repository can be shared by several teams, each with its own backlog view and 
 - The repository declares its teams in `.kanbai.yaml` (`teams`); each task carries one `team:<key>` label. Tasks are created with the team of the user when the repository declares it, else without team (a `missing-team` anomaly to fix).
 - The user picks their team once, in the user configuration (`team`, see `architecture.md`). The same key names the team in every repository, so a team key must be written the same way everywhere. The Repositories screen offers the teams the followed repositories declare, and those found in the sprint milestones (`Sprint <N> · <team>`) of the followed repositories that declare no `teams` (`SprintService.sprintTeams`): a team that only runs its sprints in such repositories is listed nowhere else.
 - **Team scope**: with a team configured, a task of a repository with `teams` whose single team label names another team declared there is hidden from the backlog, the Kanban, the sprint selection and `kanbai list` / `backlog` / `next`. A task without team label, with several, or with a team the repository does not declare stays visible to everyone, with its anomaly: KanbAI never hides a task it cannot attribute. A hidden task is still shown when asked by reference (task page, `kanbai get`). Repositories without `teams` are never filtered. When the configured team is not in the `teams` of a repository, the backlog warns (`team-not-declared`).
-- Without a configured team, nothing is filtered and sprints have no team.
+- Without a configured team, nothing is filtered and sprints have no team. When the followed repositories then have only sprints of teams, the sprint list and the Kanban warn `team-not-set`, naming those teams.
 - Sprints belong to the configured team: see Sprints. A task of another team cannot enter the sprint (`other-team`), nor a task still in the open sprint of another team (`in-other-sprint`).
 
 ## Ready for work
@@ -261,8 +261,15 @@ It is read back like the summary: found anywhere in the description, strict colu
 
 ## Capacity, expected status, meeting report
 
-- Capacity history: for each of the last 4 closed sprints of the user's team (fewer if fewer exist), sum of Done SP of **planned** tasks across all repos; Not planned Done SP shown separately.
+- Capacity history: for each of the last 4 closed sprints of the user's team by default (fewer if fewer exist; `kanbai sprint capacity --last` reads another number, a sprint start always compares with 4), sum of Done SP of **planned** tasks across all repos; Not planned Done SP shown separately.
 - Capacity warning: average = mean of those sums; warn when `abs(planned - average) / average > 0.1`; no warning when no closed sprint or average = 0.
+- Figures of a closed sprint (pure `sprintFigures`), from the same closing values:
+  - **Velocity**: Done SP of every task, planned or not.
+  - **Not planned share**: Not planned Done SP / velocity. None when the velocity is 0.
+  - **Estimate gap**: (sum of the revised totals - sum of the estimates at start) / sum of the estimates at start. Positive when the work took more than estimated. Only the tasks with an estimate at start that did not end Abandoned count, in both sums, planned or not: a task without estimate has nothing to compare, and the revised total of an abandoned one (0) says nothing about its estimate. None when the estimates sum to 0.
+  - A task of several sprints counts in each, with the values of that sprint's closing: its estimate at start there is what the previous closing carried over, unless changed since.
+  - A sprint is **incomplete** when `missing-closing`, `missing-summary` or `corrupted-summary` applies: tasks may be missing from its sums. When none of its tasks has closing values either, it has no figures.
+- Trends (`/reports`): these figures for the last 8 closed sprints of the user's team, oldest first. A sprint with a repository that cannot be read has no figures; when the milestones of a repository cannot be read, no sprint has any, since the sprints it takes part in are unknown.
 - Expected status (meeting report): `Not planned` for Not planned tasks; `In progress` when planned SP < estimate at start, or when both are empty; otherwise `Done`. A block never changes it.
 - Meeting report columns: repository, issue, title, type, assignee, status at start, status at end, expected status, relevant comments (block reasons during the sprint, closing comment, abandon reason), estimated and planned SP, Done SP, Remaining SP and revised total. Never the Definition of Done. Works for the active sprint (end values `-`) and closed sprints, with the current filters.
 - Implementation (`SprintService.capacityHistory` / `meetingReport`, pure `capacityWarning` and `expectedStatus`, `packages/core/src/services/reports.ts`):

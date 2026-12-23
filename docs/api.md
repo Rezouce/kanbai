@@ -128,8 +128,30 @@ Later examples show `{ "task": { … }, "warnings": [] }` for that body.
 ### `GET /api/health`
 
 ```json
-{ "ok": true, "name": "KanbAI", "mode": "real" }
+{ "ok": true, "name": "KanbAI", "mode": "real", "pokerUrl": null }
 ```
+
+`pokerUrl` is the origin of the scrum poker room, or `null` when the server has none. `kanbai serve`
+has one only with both `KANBAI_POKER_URL` (an HTTP(S) URL without credentials) and a non-blank
+`POKER_HOST_KEY` (`poker: { url, key }` of `createApp`). Health never carries the key.
+
+Without a room, both poker routes below answer 404 `poker-not-configured`.
+
+### `POST /api/poker/launch`
+
+The local sidebar submits a form with no fields. The server answers 303 to
+`<room origin>/#launch=<ticket>`: a single-use facilitator ticket valid for 60 seconds,
+`<stamp>.<nonce>.<signature>`, the signature being the HMAC-SHA256 (base64url) of
+`<stamp>.<nonce>` with the key. `Cache-Control: no-store`. Keep redirect locations out of
+diagnostics.
+
+### `POST /api/poker/invite`
+
+For `kanbai poker join --local`, from this machine (local `Origin` required, like every write).
+Answers `{ "pokerUrl": "http://localhost:4343", "ticket": "…" }`: a single-use invitation ticket
+valid for 60 seconds, signed with `POKER_HOST_KEY` over a distinct `invite.` prefix, so the room
+trades it for the team invitation (`POST /api/invite` of the room) and never for the facilitator.
+404 `poker-not-configured` without a room. Never log the ticket.
 
 ### `GET /api/me`
 
@@ -239,6 +261,12 @@ repository there before it starts its forge reads.
 `{ "name": null }` or a blank name removes it → 200 `{ "repo": { … }, "name": "Billing" }`. Screens
 show it instead of `host/path`. `GET /api/repos` gives each repository its `name` (null when
 none). Refusal: 409 `not-followed`.
+
+### `GET /api/repos/:host/:path/users`
+
+`{ "users": [{ "login": "alice", "name": "Alice", "avatarUrl": "https://…" }] }`: the users the forge
+lets assign to the repository's issues, as `GET /api/tasks/:host/:path/:number/assignees` gives
+them, for the New task dialog. Refusal: 409 `not-followed`.
 
 ### `POST /api/repos/:host/:path/uploads`
 
@@ -422,6 +450,8 @@ becomes a `repo-not-found` or `unreachable` warning, never an error. Refusal: 40
 ### `GET /api/tasks/:host/:path/:number`
 
 `GET /api/tasks/github.com/acme/api/12` → `{ "task": { … }, "warnings": [] }`, open or closed.
+Add `?includeTypes=true` to include `types`, the type keys from this repository's rules.
+
 Like the backlog, the read syncs the `ready` label and moves `status:in-progress` to the native
 status, with the same warnings.
 
@@ -591,8 +621,9 @@ followed (409 `not-followed`). `Sprint` is:
 ```
 
 `state` is `active` (every milestone open), `closed` or `mixed`. Sprint warnings: `multiple-open`
-(several numbers have open milestones; the highest is the active one) and `mixed-state` (the
-milestones of one sprint disagree).
+(several numbers have open milestones; the highest is the active one), `mixed-state` (the
+milestones of one sprint disagree) and `team-not-set` (no team is configured and the followed
+repositories have only sprints of teams, listed in `teams`).
 
 ### `GET /api/sprints`
 
@@ -609,6 +640,13 @@ meeting report (see `GET /api/sprints/:number/report`). Reading them reads the s
 every task of every sprint. A sprint with a repository that cannot be read keeps `totals: null`,
 and the repository is in `repoWarnings`.
 
+`trends`, null unless `totals=true` is given, holds the figures of the last 8 closed sprints, oldest
+first, computed from the same reads: no request is added. `figures` is what `GET /api/capacity`
+gives for a sprint. It is null when a repository of the sprint cannot be read, for every sprint
+when the milestones of a repository cannot be read, and when no closing value of the sprint can be
+read. `trends.warnings` says why a sprint is `incomplete` (`missing-closing`, `missing-summary`,
+`corrupted-summary`).
+
 `GET /api/sprints?totals=true`
 
 ```json
@@ -621,6 +659,23 @@ and the repository is in `repoWarnings`.
       "totals": { "plannedSp": 8, "doneSp": null, "notPlannedDoneSp": 0 }
     }
   ],
+  "trends": {
+    "sprints": [
+      {
+        "sprint": 3,
+        "name": "Sprint 3 · api",
+        "closedOn": "2026-11-01",
+        "figures": {
+          "doneSp": 8,
+          "notPlannedDoneSp": 2,
+          "notPlannedShare": 0.25,
+          "estimateGap": { "estimatedSp": 10, "revisedSp": 12, "ratio": 0.2 },
+          "incomplete": false
+        }
+      }
+    ],
+    "warnings": []
+  },
   "activeSprint": 4,
   "warnings": [],
   "repoWarnings": []
@@ -689,7 +744,7 @@ way.
   ],
   "totalPlannedSp": 3,
   "capacity": {
-    "sprints": [{ "sprint": 4, "closedOn": "2026-11-16", "plannedDoneSp": 5, "notPlannedDoneSp": 1 }],
+    "sprints": [{ "sprint": 4, "closedOn": "2026-11-16", "plannedDoneSp": 5, … }],
     "warnings": []
   },
   "warnings": [
@@ -1076,12 +1131,29 @@ Refusals: those of `GET /api/sprints/:number/report`, and 400 `invalid-request` 
 ### `GET /api/capacity`
 
 Done SP of the last 4 closed sprints (fewer when fewer exist), most recent first, planned and Not
-planned apart. Read from the closing comments, or from the milestone summary, with a warning, when a
-comment is missing.
+planned apart, with in `figures` the velocity (`doneSp`), the Not planned share and the estimate gap (see
+[forge-conventions.md](forge-conventions.md#capacity-expected-status-meeting-report)). Read from the
+closing comments, or from the milestone summary, with a warning, when a comment is missing.
+`figures` is null when no closing value of the sprint can be read: both sums are then 0, although
+what was done is unknown.
 
 ```json
 {
-  "sprints": [{ "sprint": 4, "closedOn": "2026-11-16", "plannedDoneSp": 5, "notPlannedDoneSp": 1 }],
+  "sprints": [
+    {
+      "sprint": 4,
+      "closedOn": "2026-11-16",
+      "plannedDoneSp": 6,
+      "notPlannedDoneSp": 2,
+      "figures": {
+        "doneSp": 8,
+        "notPlannedDoneSp": 2,
+        "notPlannedShare": 0.25,
+        "estimateGap": { "estimatedSp": 10, "revisedSp": 12, "ratio": 0.2 },
+        "incomplete": false
+      }
+    }
+  ],
   "warnings": []
 }
 ```

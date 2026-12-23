@@ -2,7 +2,7 @@
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
-import { sprintTitle } from './sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 import type { SprintStart } from './useSprintStart.js';
 
 /** Asks to confirm the warnings of a sprint start before the sprint starts. */

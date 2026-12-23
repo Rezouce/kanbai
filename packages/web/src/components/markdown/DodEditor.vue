@@ -94,7 +94,8 @@ function onEnter(index: number, event: KeyboardEvent): void {
 }
 
 function setText(row: Row, event: Event): void {
-  row.text = (event.target as HTMLInputElement).value;
+  if (!(event.target instanceof HTMLInputElement)) return;
+  row.text = event.target.value;
   emitRows();
 }
 

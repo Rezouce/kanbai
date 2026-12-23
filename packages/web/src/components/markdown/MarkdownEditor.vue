@@ -118,7 +118,7 @@ function onTabKeydown(event: KeyboardEvent): void {
 }
 
 function onInput(event: Event): void {
-  model.value = (event.target as HTMLTextAreaElement).value;
+  if (event.target instanceof HTMLTextAreaElement) model.value = event.target.value;
 }
 
 /** Stores one file on the forge and gives its Markdown. */
@@ -183,7 +183,8 @@ async function addFiles(files: readonly File[]): Promise<void> {
 }
 
 function onFilesChosen(event: Event): void {
-  const input = event.target as HTMLInputElement;
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) return;
   const files = [...(input.files ?? [])];
   // Choosing the same file again must fire `change` again.
   input.value = '';

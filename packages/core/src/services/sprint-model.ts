@@ -71,6 +71,16 @@ export type SprintWarning =
       readonly label: string;
       readonly existing: string;
       readonly message: string;
+    }
+  | {
+      /**
+       * The user has no team, and the followed repositories only have sprints of teams
+       * (`Sprint 4 · api`): those are not the user's sprints, so none is shown.
+       */
+      readonly code: 'team-not-set';
+      /** The teams of those sprints, sorted. */
+      readonly teams: readonly string[];
+      readonly message: string;
     };
 
 /** What the sprint service reads about the sprints, as the closing and the reports need it. */

@@ -41,19 +41,17 @@ export function refuse(refusal: Refusal<string, unknown>): never {
 }
 
 /** The success of a service result. A refusal is thrown, for the error handler to report it. */
-export function unwrap<Result extends { readonly ok: boolean }>(
-  result: Result,
-): Extract<Result, { readonly ok: true }> {
-  if (!result.ok) {
-    refuse(result as unknown as Refusal<string, unknown>);
-  }
-  return result as Extract<Result, { readonly ok: true }>;
+export function unwrap<Success extends { readonly ok: true }>(
+  result: Success | Refusal<string, unknown>,
+): Success {
+  if (!result.ok) refuse(result);
+  return result;
 }
 
 /** The success of a service result without its `ok` field: a response body, a JSON output. */
-export function successBody<Result extends { readonly ok: boolean }>(
-  result: Result,
-): Omit<Extract<Result, { readonly ok: true }>, 'ok'> {
+export function successBody<Success extends { readonly ok: true }>(
+  result: Success | Refusal<string, unknown>,
+): Omit<Success, 'ok'> {
   const { ok, ...body } = unwrap(result);
   void ok;
   return body;
@@ -195,6 +193,18 @@ export function createLimiter(concurrency: number): Limiter {
       if (running < concurrency) run();
       else queue.push(run);
     });
+}
+
+export async function mapInGroupsUntilFailure<T, R>(
+  items: readonly T[],
+  size: number,
+  task: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += size) {
+    results.push(...(await Promise.all(items.slice(start, start + size).map(task))));
+  }
+  return results;
 }
 
 /** A value read, with the warnings to show about its repositories. */

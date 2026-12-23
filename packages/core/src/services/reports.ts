@@ -1,7 +1,7 @@
 /**
- * Numbers read back from the sprint history: the capacity of the last closed sprints, the
- * capacity warning of a sprint start, the expected status of a task and the meeting report. See
- * `docs/forge-conventions.md`, "Capacity, expected status, meeting report".
+ * Numbers read back from the sprint history: the capacity and the trends of the last closed
+ * sprints, the capacity warning of a sprint start, the expected status of a task and the meeting
+ * report. See `docs/forge-conventions.md`, "Capacity, expected status, meeting report".
  */
 import {
   parseTaskEventComment,
@@ -15,7 +15,13 @@ import { localDate } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeComment } from '../forge/forge-client.js';
-import { describeRepo, errorMessage, sameRepo, type RepoWarning } from './common.js';
+import {
+  describeRepo,
+  errorMessage,
+  mapInGroupsUntilFailure,
+  sameRepo,
+  type RepoWarning,
+} from './common.js';
 import {
   closingValuesOf,
   findSprintMilestone,
@@ -36,8 +42,13 @@ import {
   type SprintWarning,
 } from './sprint-model.js';
 
-/** Closed sprints the capacity history covers. */
+/** Closed sprints the capacity history covers, unless asked for another number. */
 export const CAPACITY_HISTORY_LENGTH = 4;
+
+const SPRINTS_READ_AT_ONCE = 4;
+
+/** Closed sprints the trends of `listSprintsWithTotals` cover. */
+export const SPRINT_TRENDS_LENGTH = 8;
 
 /** Relative deviation from the average capacity above which starting a sprint needs a confirmation. */
 export const CAPACITY_DEVIATION_THRESHOLD = 0.1;
@@ -45,15 +56,104 @@ export const CAPACITY_DEVIATION_THRESHOLD = 0.1;
 // ---------------------------------------------------------------------------------------------
 // Pure rules
 
-/** Capacity of one closed sprint, summed across every followed repository. */
-export interface CapacitySprint {
+/**
+ * How far the work of a closed sprint ended from its estimates. Only the tasks with an estimate at
+ * start that did not end Abandoned count, on both sides.
+ */
+export interface EstimateGap {
+  readonly estimatedSp: StoryPoints;
+  /** Done + Remaining at the closing. */
+  readonly revisedSp: StoryPoints;
+  /** 0.2 for 20 % more than estimated, null when `estimatedSp` is 0. */
+  readonly ratio: number | null;
+}
+
+/** Figures of one closed sprint, summed across every followed repository. */
+export interface SprintFigures {
+  /** The velocity: Done SP of every task, planned or not. */
+  readonly doneSp: StoryPoints;
+  readonly notPlannedDoneSp: StoryPoints;
+  /** From 0 to 1, null when `doneSp` is 0. */
+  readonly notPlannedShare: number | null;
+  readonly estimateGap: EstimateGap;
+  /**
+   * True when tasks may be missing from the sums: a task without closing values, or a closed
+   * milestone without a readable summary. The warnings say which.
+   */
+  readonly incomplete: boolean;
+}
+
+interface ClosedSprint {
   readonly sprint: number;
   /** Closing date of the sprint, null when unknown. */
   readonly closedOn: string | null;
+}
+
+export interface CapacitySprint extends ClosedSprint {
   /** Sum of the Done SP of the planned tasks. This is the capacity. */
   readonly plannedDoneSp: StoryPoints;
-  /** Sum of the Done SP of the Not planned tasks, shown apart. */
   readonly notPlannedDoneSp: StoryPoints;
+  /** Null when no closing value can be read (`sprintFigures`): the sums above are then 0. */
+  readonly figures: SprintFigures | null;
+}
+
+function doneTotals(tasks: readonly Pick<MeetingReportRow, 'planned' | 'doneSp'>[]) {
+  let planned = 0;
+  let notPlanned = 0;
+  let anyClosed = false;
+  for (const task of tasks) {
+    if (task.doneSp === null) continue;
+    anyClosed = true;
+    if (task.planned) planned += task.doneSp;
+    else notPlanned += task.doneSp;
+  }
+  return {
+    plannedDoneSp: roundFloatNoise(planned),
+    notPlannedDoneSp: roundFloatNoise(notPlanned),
+    doneSp: roundFloatNoise(planned + notPlanned),
+    anyClosed,
+  };
+}
+
+/** What `sprintFigures` reads of a task. The end values are null without closing values. */
+export type SprintFiguresTask = Pick<
+  MeetingReportRow,
+  'planned' | 'statusAtEnd' | 'estimatedSpAtStart' | 'doneSp' | 'revisedTotal'
+>;
+
+/**
+ * Sums the figures of a closed sprint. A task without closing values is left out. Null when tasks
+ * may be missing and none has closing values: 0 would read as a sprint where nothing was done.
+ * Pure.
+ */
+export function sprintFigures(
+  tasks: readonly SprintFiguresTask[],
+  incomplete: boolean,
+): SprintFigures | null {
+  const { doneSp, notPlannedDoneSp, anyClosed } = doneTotals(tasks);
+  if (incomplete && !anyClosed) return null;
+  let estimated = 0;
+  let revised = 0;
+  for (const { estimatedSpAtStart, revisedTotal, statusAtEnd } of tasks) {
+    if (estimatedSpAtStart === null || revisedTotal === null || statusAtEnd === 'abandoned') {
+      continue;
+    }
+    estimated += estimatedSpAtStart;
+    revised += revisedTotal;
+  }
+  const estimatedSp = roundFloatNoise(estimated);
+  const revisedSp = roundFloatNoise(revised);
+  return {
+    doneSp,
+    notPlannedDoneSp,
+    notPlannedShare: doneSp === 0 ? null : roundFloatNoise(notPlannedDoneSp / doneSp),
+    estimateGap: {
+      estimatedSp,
+      revisedSp,
+      ratio: estimatedSp === 0 ? null : roundFloatNoise((revisedSp - estimatedSp) / estimatedSp),
+    },
+    incomplete,
+  };
 }
 
 /** Average capacity and how far the planned total is from it. */
@@ -151,8 +251,20 @@ export type ReportWarning =
       readonly message: string;
     };
 
+const MISSING_RECORDS_CODES = ['missing-closing', 'missing-summary', 'corrupted-summary'] as const;
+
+/** A warning that means tasks may be missing from the sums of a closed sprint. */
+export type MissingRecordsWarning = Extract<
+  ReportWarning,
+  { readonly code: (typeof MISSING_RECORDS_CODES)[number] }
+>;
+
+function leavesTasksOut(warning: ReportWarning): warning is MissingRecordsWarning {
+  return MISSING_RECORDS_CODES.some((code) => code === warning.code);
+}
+
 export interface CapacityHistory {
-  /** The last closed sprints, at most `CAPACITY_HISTORY_LENGTH`, most recent first. */
+  /** The last closed sprints, at most the length asked for, most recent first. */
   readonly sprints: readonly CapacitySprint[];
   readonly warnings: readonly ReportWarning[];
 }
@@ -240,9 +352,28 @@ export interface SprintWithTotals extends Sprint {
   readonly totals: SprintTotals | null;
 }
 
+export interface SprintTrend extends ClosedSprint {
+  /** Sprint name: `Sprint 12 · api`, `Sprint 12` without team. */
+  readonly name: string;
+  /**
+   * Null when a repository of the sprint, the milestones of any followed repository or every
+   * closing value cannot be read.
+   */
+  readonly figures: SprintFigures | null;
+}
+
+export interface SprintTrends {
+  /** The last closed sprints, at most `SPRINT_TRENDS_LENGTH`, oldest first. */
+  readonly sprints: readonly SprintTrend[];
+  /** Why a sprint is incomplete. Unreadable repositories are in `repoWarnings`. */
+  readonly warnings: readonly MissingRecordsWarning[];
+}
+
 export interface SprintsWithTotalsResult {
   /** Highest number first, as `SprintService.listSprints` gives them. */
   readonly sprints: readonly SprintWithTotals[];
+  /** Computed from the reads of the totals, without any other. */
+  readonly trends: SprintTrends;
   readonly warnings: readonly SprintWarning[];
   /** Repositories that could not be read: their sprints or totals are missing. */
   readonly repoWarnings: readonly RepoWarning[];
@@ -252,20 +383,41 @@ export interface SprintsWithTotalsResult {
 function sprintTotals(
   rows: readonly Pick<MeetingReportRow, 'planned' | 'plannedSp' | 'doneSp'>[],
 ): SprintTotals {
-  let plannedSp = 0;
-  let doneSp: number | null = null;
-  let notPlannedDoneSp = 0;
-  for (const row of rows) {
-    if (row.planned && row.plannedSp !== null) plannedSp += row.plannedSp;
-    if (row.doneSp !== null) {
-      doneSp = (doneSp ?? 0) + row.doneSp;
-      if (!row.planned) notPlannedDoneSp += row.doneSp;
-    }
-  }
+  const { doneSp, notPlannedDoneSp, anyClosed } = doneTotals(rows);
+  const plannedSp = rows.reduce((sum, row) => sum + (row.planned ? (row.plannedSp ?? 0) : 0), 0);
   return {
-    plannedSp: roundSp(plannedSp),
-    doneSp: doneSp === null ? null : roundSp(doneSp),
-    notPlannedDoneSp: roundSp(notPlannedDoneSp),
+    plannedSp: roundFloatNoise(plannedSp),
+    doneSp: anyClosed ? doneSp : null,
+    notPlannedDoneSp,
+  };
+}
+
+interface SprintRead {
+  readonly sprint: Sprint;
+  readonly everyRepoRead: boolean;
+  readonly rows: readonly MeetingReportRow[];
+  readonly warnings: readonly ReportWarning[];
+}
+
+/**
+ * The trends of the last closed sprints of `reads` (highest number first). `sprintReposKnown` is
+ * false when the milestones of a repository could not be read: it could belong to any sprint, so
+ * none gets figures.
+ */
+function sprintTrends(reads: readonly SprintRead[], sprintReposKnown: boolean): SprintTrends {
+  const closed = reads
+    .filter(({ sprint }) => sprint.state === 'closed')
+    .slice(0, SPRINT_TRENDS_LENGTH)
+    .reverse()
+    .map((read) => ({ ...read, warnings: read.warnings.filter(leavesTasksOut) }));
+  return {
+    sprints: closed.map(({ sprint, everyRepoRead, rows, warnings }) => ({
+      sprint: sprint.number,
+      name: sprint.name,
+      closedOn: sprint.closedOn,
+      figures: sprintReposKnown && everyRepoRead ? sprintFigures(rows, warnings.length > 0) : null,
+    })),
+    warnings: closed.flatMap(({ warnings }) => warnings),
   };
 }
 
@@ -279,17 +431,17 @@ export type SprintReportsContext = Pick<
 
 export interface SprintReports {
   /**
-   * Capacity of the last 4 closed sprints (fewer when fewer exist), read from the closing
-   * comments, falling back to the milestone summary with a warning. Throws on forge errors, since
-   * a partial capacity would be wrong.
+   * Capacity and figures of the last `length` closed sprints (fewer when fewer exist, by default
+   * `CAPACITY_HISTORY_LENGTH`), read from the closing comments, falling back to the milestone
+   * summary with a warning. Throws on forge errors, since a partial capacity would be wrong.
    */
-  capacityHistory(): Promise<CapacityHistory>;
+  capacityHistory(length?: number): Promise<CapacityHistory>;
   /** The meeting report of sprint `sprint`, active or closed, with `filters` applied. */
   meetingReport(sprint: number, filters?: MeetingReportFilters): Promise<MeetingReportResult>;
   /**
    * Every sprint (`SprintService.listSprints`) with the story points totals of its meeting
-   * report. Reads the sprint comments of every task of every sprint: the cost grows with the
-   * history. Unreadable repositories are warnings.
+   * report, and the trends of the last closed ones. Reads the sprint comments of every task of
+   * every sprint: the cost grows with the history. Unreadable repositories are warnings.
    */
   listSprintsWithTotals(): Promise<SprintsWithTotalsResult>;
 }
@@ -452,49 +604,55 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
     async listSprintsWithTotals() {
       const read = await context.readSprints();
       const repoWarnings = [...read.repoWarnings];
-      const sprints = await Promise.all(
-        read.sprints.map(async (sprint): Promise<SprintWithTotals> => {
+      const reads = await Promise.all(
+        read.sprints.map(async (sprint): Promise<SprintRead> => {
           const perRepo = await readRows(read, sprint, sprint.repos, repoWarnings);
-          const rows: MeetingReportRow[] = [];
-          for (const entry of perRepo) {
-            if (entry === null) return { ...sprint, totals: null };
-            rows.push(...entry.rows.map((built) => built.row));
-          }
-          return { ...sprint, totals: sprintTotals(rows) };
+          const readable = perRepo.filter((entry) => entry !== null);
+          return {
+            sprint,
+            everyRepoRead: readable.length === perRepo.length,
+            rows: readable.flatMap((entry) => entry.rows.map((built) => built.row)),
+            warnings: readable.flatMap((entry) => entry.warnings),
+          };
         }),
       );
-      return { sprints, warnings: read.warnings, repoWarnings };
+      return {
+        sprints: reads.map(({ sprint, everyRepoRead, rows }) => ({
+          ...sprint,
+          totals: everyRepoRead ? sprintTotals(rows) : null,
+        })),
+        trends: sprintTrends(reads, read.repoWarnings.length === 0),
+        warnings: read.warnings,
+        repoWarnings,
+      };
     },
 
-    async capacityHistory() {
+    async capacityHistory(length = CAPACITY_HISTORY_LENGTH) {
       const read = await context.readAllSprints();
-      const closed = read.sprints
-        .filter((sprint) => sprint.state === 'closed')
-        .slice(0, CAPACITY_HISTORY_LENGTH);
-      const perSprint = await Promise.all(
-        closed.map(async (sprint) => {
-          const repoReads = await Promise.all(
-            sprint.repos.map(({ repo }) => readSprintRepo(read.milestones, sprint, repo, false)),
+      const closed = read.sprints.filter((sprint) => sprint.state === 'closed').slice(0, length);
+      const readSprint = async (sprint: Sprint) => {
+        const repoReads = await Promise.all(
+          sprint.repos.map(({ repo }) => readSprintRepo(read.milestones, sprint, repo, false)),
+        );
+        const warnings = repoReads.flatMap((repoRead) => repoRead.warnings);
+        const tasks = repoReads
+          .flatMap((repoRead) => repoRead.tasks)
+          .flatMap(({ closing }) =>
+            closing === null
+              ? []
+              : [{ ...closing, planned: closing.statusAtStart !== 'not-planned' }],
           );
-          let plannedDoneSp = 0;
-          let notPlannedDoneSp = 0;
-          for (const task of repoReads.flatMap((repoRead) => repoRead.tasks)) {
-            if (task.closing === null) continue;
-            if (task.closing.statusAtStart === 'not-planned') {
-              notPlannedDoneSp += task.closing.doneSp;
-            } else {
-              plannedDoneSp += task.closing.doneSp;
-            }
-          }
-          const capacity: CapacitySprint = {
-            sprint: sprint.number,
-            closedOn: sprint.closedOn,
-            plannedDoneSp: roundSp(plannedDoneSp),
-            notPlannedDoneSp: roundSp(notPlannedDoneSp),
-          };
-          return { capacity, warnings: repoReads.flatMap((repoRead) => repoRead.warnings) };
-        }),
-      );
+        const { plannedDoneSp, notPlannedDoneSp } = doneTotals(tasks);
+        const capacity: CapacitySprint = {
+          sprint: sprint.number,
+          closedOn: sprint.closedOn,
+          plannedDoneSp,
+          notPlannedDoneSp,
+          figures: sprintFigures(tasks, warnings.some(leavesTasksOut)),
+        };
+        return { capacity, warnings };
+      };
+      const perSprint = await mapInGroupsUntilFailure(closed, SPRINTS_READ_AT_ONCE, readSprint);
       return {
         sprints: perSprint.map((entry) => entry.capacity),
         warnings: perSprint.flatMap((entry) => entry.warnings),
@@ -629,6 +787,6 @@ function sortWarnings(warnings: ReportWarning[]): ReportWarning[] {
 }
 
 /** Rounds away float noise, so that `0.1 + 0.2` reads `0.3`. */
-function roundSp(value: number): StoryPoints {
+function roundFloatNoise(value: number): number {
   return Math.round(value * 1e6) / 1e6;
 }

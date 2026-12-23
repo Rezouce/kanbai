@@ -28,8 +28,9 @@ offer. On GitLab Premium and Ultimate, it also uses the issue status field for I
 - **Pull requests waiting for your review.** One list of the open pull and merge requests of
   your repositories that you have not approved (drafts and your own left out), with a switch to
   hide those that already have the approvals they need.
-- **Sprint history, team capacity and a report** for the sprint review, read back from the
-  comments KanbAI posts on the issues.
+- **Sprint history, team capacity, trends and a report** for the sprint review, read back from the
+  comments KanbAI posts on the issues. The trends compare the last closed sprints: story points
+  done, share that was not planned, estimates against the actual totals.
 - **A CLI for AI agents.** An agent lists the tasks it may take, starts one, comments, blocks it,
   and finishes it with a pull or merge request that says `Closes #12`. Every command has a
   `--json` output.
@@ -118,9 +119,12 @@ kanbai --version
    kanbai repo add https://gitlab.example.com/group/web --forge gitlab   # self-hosted host
    ```
 
-   In a shared repository, pick your team (also on the Repositories screen of the web UI). The
-   backlog, the Kanban and the sprints then show the tasks of your team; a task without team stays
-   visible to everyone, flagged as needing attention.
+   If your team names its sprints (`Sprint 4 · api`), pick your team (also on the Repositories
+   screen of the web UI), even when no repository is shared. Everyone who works on these sprints
+   needs the same team: without one, KanbAI shows only sprints without a team, and warns when it
+   finds only team sprints. In a shared repository, the backlog and the Kanban then also show only
+   the tasks of your team; a task without team stays visible to everyone, flagged as needing
+   attention.
 
    ```bash
    kanbai team api
@@ -148,6 +152,17 @@ branch, open a pull or merge request that closes the issue. The
 `npx skills add Rezouce/kanbai --skill kanbai`, or copy `skills/kanbai/` into your agent's skills
 folder (`~/.claude/skills/` for Claude Code, `~/.agents/skills/` or a repository's
 `.agents/skills/` for agents that read that folder).
+
+An agent can also take part in a refinement: the [`kanbai-poker` skill](skills/kanbai-poker/SKILL.md)
+(`npx skills add Rezouce/kanbai --skill kanbai-poker`) seats it at the team's scrum poker room as an
+AI player, with `kanbai poker join --ai`. It reads each task the facilitator puts on the table and
+votes with `kanbai poker vote <card> --reason "…"`: which story points and why, in at most 2
+sentences, hidden until the cards are revealed.
+
+On the facilitator's own machine, the [`kanbai-poker-local` skill](skills/kanbai-poker-local/SKILL.md)
+(`npx skills add Rezouce/kanbai --skill kanbai-poker-local`) needs no team link: the agent invites
+itself with `kanbai poker join --local`, through the running `kanbai serve`. Both skills use only
+the CLI, so any agent that runs shell commands can use them (Claude Code, Codex, Gemini, …).
 
 ## Documentation
 

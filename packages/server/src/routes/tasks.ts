@@ -2,7 +2,6 @@ import {
   successBody,
   unwrap,
   type CreateTaskRequest,
-  type Priority,
   type TaskRef,
   type TaskWritten,
 } from '@kanbai/core';
@@ -19,7 +18,10 @@ export const createBody = z.strictObject({
   repo: repoHostPath,
   title: z.string(),
   type: z.string(),
-  /** `critical`, `high`, `normal` or `low`. Default `normal`. */
+  /**
+   * `critical`, `high`, `normal` or `low`. Default `normal`. The service refuses another value
+   * with `invalid-priority`.
+   */
   priority: z.string().exactOptional(),
   description: z.string().exactOptional(),
   /** Optional: without criteria, the issue gets no Definition of Done section. */
@@ -34,14 +36,12 @@ export const createBody = z.strictObject({
 /** The service request of a creation body, on the followed repository it names. */
 export async function createRequest(
   services: Services,
-  { repo, priority, definitionOfDone, ...body }: z.output<typeof createBody>,
+  { repo, definitionOfDone, ...body }: z.output<typeof createBody>,
 ): Promise<CreateTaskRequest> {
   return {
     repo: await followedRepo(services, repo.host, repo.path),
     ...body,
     definitionOfDone: definitionOfDone ?? [],
-    // The service refuses a value outside `PRIORITIES` with `invalid-priority`.
-    ...(priority === undefined ? {} : { priority: priority as Priority }),
   };
 }
 
@@ -91,11 +91,24 @@ export function taskRoutes(services: Services) {
         const request = await createRequest(services, c.req.valid('json'));
         return c.json(written(unwrap(await taskWrites.createTask(request))), 201);
       })
-      .get(TASK, validate('param', taskParam), async (c) => {
-        const ref = await taskRef(c.req.valid('param'));
-        const { task, warnings } = unwrap(await taskReads.getTask(ref));
-        return c.json({ task, warnings });
-      })
+      .get(
+        TASK,
+        validate('param', taskParam),
+        validate('query', z.strictObject({ includeTypes: z.enum(['true', 'false']).optional() })),
+        async (c) => {
+          const ref = await taskRef(c.req.valid('param'));
+          const { task, warnings } = unwrap(await taskReads.getTask(ref));
+          if (c.req.valid('query').includeTypes === 'true') {
+            const rules = await services.repositories.getRules(ref.repo);
+            return c.json({
+              task,
+              warnings,
+              types: rules.ok ? Object.keys(rules.rules.types) : [],
+            });
+          }
+          return c.json({ task, warnings });
+        },
+      )
       // Reads the task from the forge again, past the repository's read cache.
       .post(`${TASK}/refresh`, validate('param', taskParam), async (c) => {
         const ref = await taskRef(c.req.valid('param'));
@@ -134,8 +147,7 @@ export function taskRoutes(services: Services) {
         async (c) => {
           const ref = await taskRef(c.req.valid('param'));
           const { priority } = c.req.valid('json');
-          // The service refuses a value outside `PRIORITIES` with `invalid-priority`.
-          return c.json(written(unwrap(await taskWrites.setPriority(ref, priority as Priority))));
+          return c.json(written(unwrap(await taskWrites.setPriority(ref, priority))));
         },
       )
       .put(

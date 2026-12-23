@@ -41,7 +41,7 @@ import SprintPlanningRefusedNotice from '../components/sprint/SprintPlanningRefu
 import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
 import SprintStartConfirmDialog from '../components/sprint/SprintStartConfirmDialog.vue';
 import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
-import { sprintTitle } from '../components/sprint/sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 import { useSprintStart } from '../components/sprint/useSprintStart.js';
 import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
 import { taskPath } from '../components/task/task.js';
@@ -173,7 +173,7 @@ const names = computed(() => repoNames(repos.value));
 const groups = computed(() => backlogFilterGroups(repos.value, knownAssignees.value));
 
 const backlogQuery = computed(() => ({
-  ...(filtersToQuery(filters.value) as Record<string, string[]>),
+  ...filtersToQuery(filters.value),
   ...(sort.value === DEFAULT_SORT ? {} : { sort: sort.value }),
 }));
 watch(() => JSON.stringify(backlogQuery.value), loadBacklog);

@@ -17,7 +17,7 @@ import AppDialog from '../ui/AppDialog.vue';
 import FieldError from './FieldError.vue';
 import LoginCombobox from '../task/LoginCombobox.vue';
 import type { ForgeUser, TaskBody } from '../task/task.js';
-import { parseStoryPoints } from '../../decimal.js';
+import { parseStoryPoints } from '@kanbai/sprint-planning';
 import { PRIORITIES, type Priority } from './backlog.js';
 
 /**

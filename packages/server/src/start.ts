@@ -1,4 +1,3 @@
-import type { AddressInfo } from 'node:net';
 import { createAdaptorServer } from '@hono/node-server';
 import { createApp, DEFAULT_PORT, type CreateAppOptions } from './app.js';
 
@@ -31,7 +30,12 @@ export function startServer(options: StartServerOptions): Promise<RunningServer>
     server.once('error', reject);
     server.listen(port, HOST, () => {
       server.off('error', reject);
-      port = (server.address() as AddressInfo).port;
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error('The server listens on no TCP port.'));
+        return;
+      }
+      port = address.port;
       const closing = new AbortController();
       resolve({
         closing: closing.signal,

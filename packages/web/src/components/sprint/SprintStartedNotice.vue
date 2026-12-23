@@ -3,7 +3,8 @@ import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppIcon from '../ui/AppIcon.vue';
 import { repoHostPath } from '../repositories/repositories.js';
-import { sprintTitle, type StartedSprint } from './sprint.js';
+import { type StartedSprint } from './sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 
 /**
  * What a sprint start wrote in each repository, with its warnings. Shown in the backlog when the

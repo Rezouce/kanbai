@@ -22,6 +22,7 @@ const list =
   () =>
     Response.json({
       sprints,
+      trends: { sprints: [], warnings: [] },
       activeSprint: sprints.find((one) => one.state !== 'closed')?.number ?? null,
       warnings: [],
       repoWarnings: [],
@@ -90,6 +91,21 @@ describe('SprintsView', () => {
       expect(wrapper.find('a[href="/sprints/start"]').exists()).toBe(false);
       wrapper.unmount();
     }
+  });
+
+  it('says to pick a team when only the sprints of teams exist, without calling them disagreeing', async () => {
+    const message =
+      'No team is set, and the followed repositories only have sprints of teams (`api`), so no sprint is shown. Pick your team on the Repositories screen or with `kanbai team <key>`.';
+    const { wrapper } = await mountView({
+      'GET /api/sprints': list([], {
+        warnings: [{ code: 'team-not-set', teams: ['api'], message }],
+      }),
+    });
+
+    const warnings = wrapper.get('[data-testid="sprint-warnings"]');
+    expect(warnings.get('[data-testid="warning"]').attributes('data-code')).toBe('team-not-set');
+    expect(warnings.text()).toContain(message);
+    expect(warnings.text()).not.toContain('The sprint milestones disagree.');
   });
 
   it('warns about mixed states and unreadable repositories', async () => {
@@ -169,6 +185,216 @@ describe('SprintsView', () => {
     });
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The sprints cannot be read.');
+  });
+});
+
+describe('SprintsView, trends', () => {
+  const trend = (
+    number: number,
+    {
+      doneSp = 10,
+      notPlannedDoneSp = 0,
+      estimatedSp = 10,
+      revisedSp = 10,
+      incomplete = false,
+    } = {},
+  ) => ({
+    sprint: number,
+    name: `Sprint ${String(number)}`,
+    closedOn: '2026-11-16',
+    figures: {
+      notPlannedDoneSp,
+      doneSp,
+      notPlannedShare: doneSp === 0 ? null : notPlannedDoneSp / doneSp,
+      estimateGap: {
+        estimatedSp,
+        revisedSp,
+        ratio: estimatedSp === 0 ? null : (revisedSp - estimatedSp) / estimatedSp,
+      },
+      incomplete,
+    },
+  });
+  const unread = (number: number) => ({ ...trend(number), figures: null });
+  const withTrends = (sprints: unknown[], extra: Record<string, unknown> = {}) =>
+    mountView({
+      'GET /api/sprints': list([sprint(9, 'closed', totals(1, 1))], {
+        trends: { sprints, warnings: [] },
+        ...extra,
+      }),
+    });
+  const sentences = (wrapper: Wrapper, chart: string) =>
+    wrapper
+      .findAll(`[data-testid="${chart}"] [data-testid="trend-column"] .sr-only`)
+      .map((one) => one.text());
+  const values = (wrapper: Wrapper, chart: string) =>
+    wrapper
+      .findAll(`[data-testid="${chart}"] [data-testid="trend-value"]`)
+      .map((one) => one.text());
+
+  it('charts the velocity, the Not planned share and the estimate gap, in one request', async () => {
+    const { wrapper, api } = await withTrends([
+      trend(1, { doneSp: 8, notPlannedDoneSp: 2, estimatedSp: 10, revisedSp: 12 }),
+      trend(2, { doneSp: 12, notPlannedDoneSp: 0, estimatedSp: 10, revisedSp: 9 }),
+    ]);
+
+    expect(values(wrapper, 'trend-velocity')).toEqual(['8', '12']);
+    expect(values(wrapper, 'trend-not-planned')).toEqual(['25', '0']);
+    expect(values(wrapper, 'trend-estimate-gap')).toEqual(['+20', '-10']);
+    expect(sentences(wrapper, 'trend-velocity')).toEqual([
+      'Sprint 1: 8 SP done',
+      'Sprint 2: 12 SP done',
+    ]);
+    expect(sentences(wrapper, 'trend-not-planned')[0]).toBe('Sprint 1: 25 %, 2 of 8 SP done');
+    expect(sentences(wrapper, 'trend-estimate-gap')[1]).toBe(
+      'Sprint 2: -10 %, 10 SP estimated, 9 SP revised',
+    );
+    const bars = wrapper.findAll<HTMLElement>(
+      '[data-testid="trend-estimate-gap"] [data-testid="trend-bar"]',
+    );
+    const [above = 0, below = 0] = bars.map((bar) => parseFloat(bar.element.style.height));
+    expect(above).toBeCloseTo(2 * below);
+    const [top = 0, baseline = 0] = bars.map((bar) => parseFloat(bar.element.style.top));
+    expect(baseline).toBeCloseTo(top + above);
+    const negativeValue = wrapper.findAll<HTMLElement>(
+      '[data-testid="trend-estimate-gap"] [data-testid="trend-value"]',
+    )[1];
+    expect(parseFloat(negativeValue?.element.style.top ?? '')).toBeCloseTo(baseline + below);
+    const [share] = wrapper.findAll<HTMLElement>(
+      '[data-testid="trend-not-planned"] [data-testid="trend-bar"]',
+    );
+    const plotHeight = 80;
+    expect(parseFloat(share?.element.style.height ?? '')).toBeCloseTo(0.25 * plotHeight);
+
+    const cells = wrapper.findAll('[data-testid="trend-row-1"] > *').map((one) => one.text());
+    expect(cells).toEqual(['Sprint 1', '2026-11-16', '8', '2', '25 %', '10', '12', '+20 %']);
+    expect(wrapper.get('[data-testid="trends-estimate-note"]').text()).toContain(
+      'leave out the Abandoned tasks',
+    );
+    expect(wrapper.find('[data-testid="trends-message"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="trends-incomplete-note"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="trends-details"]').attributes('open')).toBeUndefined();
+    expect(api.requests).toEqual(['GET /api/sprints']);
+  });
+
+  it('keeps small estimate gaps small, above the number of their sprint', async () => {
+    const { wrapper } = await withTrends([
+      trend(5, { estimatedSp: 20, revisedSp: 21 }),
+      trend(6, { estimatedSp: 20, revisedSp: 22 }),
+    ]);
+
+    const columns = wrapper
+      .findAll('[data-testid="trend-estimate-gap"] [data-testid="trend-column"]')
+      .map((column) => column.text());
+    expect(columns).toEqual([
+      expect.stringMatching(/\+5\s*S5$/),
+      expect.stringMatching(/\+10\s*S6$/),
+    ]);
+
+    const heights = wrapper
+      .findAll<HTMLElement>('[data-testid="trend-estimate-gap"] [data-testid="trend-bar"]')
+      .map((bar) => parseFloat(bar.element.style.height));
+    const plotHeight = 80;
+    expect(heights[1]).toBeCloseTo(0.5 * plotHeight);
+  });
+
+  it('shows the hole of a sprint that cannot be read', async () => {
+    const { wrapper } = await withTrends([trend(1), { ...unread(2), closedOn: null }, trend(3)], {
+      repoWarnings: [{ repo: WEB, code: 'unreachable', message: 'It cannot be reached.' }],
+    });
+
+    expect(wrapper.find('[data-testid="trends-message"]').exists()).toBe(false);
+    expect(values(wrapper, 'trend-velocity')).toEqual(['10', '-', '10']);
+    expect(sentences(wrapper, 'trend-velocity')[1]).toBe('Sprint 2: figures cannot be read');
+    expect(
+      wrapper.findAll('[data-testid="trend-velocity"] [data-testid="trend-bar"]'),
+    ).toHaveLength(2);
+    expect(wrapper.findAll('[data-testid="trend-row-2"] > *').map((one) => one.text())).toEqual([
+      'Sprint 2',
+      '-',
+      'Cannot be read',
+    ]);
+  });
+
+  it('marks an incomplete sprint and says what is missing', async () => {
+    const { wrapper } = await withTrends([], {
+      trends: {
+        sprints: [trend(1), trend(2, { incomplete: true }), trend(3, { incomplete: true })],
+        warnings: [
+          { code: 'missing-summary', sprint: 2, repo: API, message: 'No summary.' },
+          { code: 'missing-closing', sprint: 2, task: { repo: API, number: 2 }, message: 'No.' },
+          { code: 'missing-closing', sprint: 2, task: { repo: API, number: 5 }, message: 'No.' },
+          { code: 'corrupted-summary', sprint: 2, repo: WEB, message: 'Edited.' },
+          { code: 'missing-closing', sprint: 3, task: { repo: API, number: 7 }, message: 'No.' },
+        ],
+      },
+    });
+
+    expect(values(wrapper, 'trend-velocity')).toEqual(['10', '10*', '10*']);
+    expect(sentences(wrapper, 'trend-velocity')[1]).toBe('Sprint 2: 10 SP done (incomplete)');
+    const [whole, partial] = wrapper.findAll(
+      '[data-testid="trend-velocity"] [data-testid="trend-bar"]',
+    );
+    expect(partial?.classes()).not.toEqual(whole?.classes());
+    expect(wrapper.get('[data-testid="trend-row-2"] th').text()).toBe('Sprint 2 (incomplete)');
+    expect(wrapper.find('[data-testid="trends-incomplete-note"]').exists()).toBe(true);
+    expect(
+      wrapper
+        .findAll('[data-testid="trends-warnings"] [data-testid="warning"]')
+        .map((one) => one.text()),
+    ).toEqual([
+      'Sprint 2, github.com/acme/api: no closing summary, 2 tasks without closing values (#2, #5).',
+      'Sprint 2, gitlab.example.com/group/web: the closing summary cannot be read.',
+      'Sprint 3, github.com/acme/api: 1 task without closing values (#7).',
+    ]);
+  });
+
+  it('tells a share and a gap that do not exist from zero', async () => {
+    const { wrapper } = await withTrends([trend(1), trend(2, { doneSp: 0, estimatedSp: 0 })]);
+
+    expect(values(wrapper, 'trend-velocity')).toEqual(['10', '0']);
+    expect(values(wrapper, 'trend-not-planned')).toEqual(['0', '-']);
+    expect(sentences(wrapper, 'trend-not-planned')[1]).toBe('Sprint 2: no story point done');
+    expect(sentences(wrapper, 'trend-estimate-gap')[1]).toBe(
+      'Sprint 2: no estimated task to compare',
+    );
+    const cells = wrapper.findAll('[data-testid="trend-row-2"] > *').map((one) => one.text());
+    expect(cells).toEqual(['Sprint 2', '2026-11-16', '0', '0', '-', '0', '10', '-']);
+  });
+
+  it('shows the figures of a single closed sprint without charts', async () => {
+    const { wrapper } = await withTrends([trend(1)]);
+
+    expect(wrapper.get('[data-testid="trends-message"]').text()).toContain('One closed sprint');
+    expect(wrapper.find('[data-testid="trend-velocity"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="trends-details"]').attributes('open')).toBeDefined();
+    expect(wrapper.find('[data-testid="trend-row-1"]').exists()).toBe(true);
+  });
+
+  it('says so without a closed sprint, or while a repository cannot be read', async () => {
+    const none = await withTrends([]);
+    expect(none.wrapper.get('[data-testid="trends-message"]').text()).toContain(
+      'No closed sprint yet',
+    );
+
+    const lost = await withTrends([unread(1), unread(2)]);
+    expect(lost.wrapper.get('[data-testid="trends-message"]').text()).toContain(
+      'the closed sprints have no closing values that can be read',
+    );
+
+    const repoWarnings = [{ repo: WEB, code: 'unreachable', message: 'It cannot be reached.' }];
+    // The closed sprints of the unreadable repository are not in the list: nobody can say there
+    // is none.
+    const hidden = await withTrends([], { repoWarnings });
+    expect(hidden.wrapper.get('[data-testid="trends-message"]').text()).toContain(
+      'No trends while a repository cannot be read',
+    );
+
+    const { wrapper } = await withTrends([unread(1), unread(2)], { repoWarnings });
+    expect(wrapper.get('[data-testid="trends-message"]').text()).toContain(
+      'No trends while a repository cannot be read',
+    );
+    expect(wrapper.find('[data-testid="trends-table"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="sprints-table"]').exists()).toBe(true);
   });
 });
 

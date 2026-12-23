@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
 import type { PillTone } from '../ui/pill.js';
 import { FORGE_NAMES, repoHostPath, type RepoRef } from '../repositories/repositories.js';
-import { sprintTitle } from '../sprint/sprint.js';
+import { sprintTitle } from '@kanbai/sprint-planning';
 
 type TaskEndpoint = ApiClient['api']['tasks'][':host'][':path{.+}'][':number{[1-9][0-9]*}'];
 
@@ -126,7 +126,9 @@ export const STATUS_TONES: Readonly<Record<TaskStatus, PillTone>> = {
 };
 
 /** Every status a task can have, derived from `STATUS_TONES` so a new status cannot be missed. */
-export const TASK_STATUSES: readonly TaskStatus[] = Object.keys(STATUS_TONES) as TaskStatus[];
+export const TASK_STATUSES: readonly TaskStatus[] = Object.keys(STATUS_TONES).filter(
+  (key): key is TaskStatus => Object.hasOwn(STATUS_TONES, key),
+);
 
 /** "Open on GitHub" / "Open on GitLab". */
 export function forgeLinkLabel(repo: RepoRef): string {

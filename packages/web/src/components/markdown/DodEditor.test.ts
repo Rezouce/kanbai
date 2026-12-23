@@ -311,6 +311,17 @@ describe('DodEditor', () => {
       },
     );
 
+    it('keeps the tick of a criterion typed with spaces around it in the list', async () => {
+      const opened: [string, boolean][] = [
+        [' Login works ', true],
+        ['Docs updated', false],
+      ];
+      expect(await typeInMarkdown(opened, '- Login works\n- Docs are updated')).toEqual([
+        '[x] Login works',
+        '[ ] Docs are updated',
+      ]);
+    });
+
     it('forgets a checked criterion removed from the list before the mode opens again', async () => {
       const { wrapper, state } = mountDod(criteria(...OPENED));
       const toggle = () => wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');

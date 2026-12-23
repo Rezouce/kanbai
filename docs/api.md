@@ -640,6 +640,13 @@ meeting report (see `GET /api/sprints/:number/report`). Reading them reads the s
 every task of every sprint. A sprint with a repository that cannot be read keeps `totals: null`,
 and the repository is in `repoWarnings`.
 
+`trends`, null unless `totals=true` is given, holds the figures of the last 8 closed sprints, oldest
+first, computed from the same reads: no request is added. `figures` is what `GET /api/capacity`
+gives for a sprint. It is null when a repository of the sprint cannot be read, for every sprint
+when the milestones of a repository cannot be read, and when no closing value of the sprint can be
+read. `trends.warnings` says why a sprint is `incomplete` (`missing-closing`, `missing-summary`,
+`corrupted-summary`).
+
 `GET /api/sprints?totals=true`
 
 ```json
@@ -652,6 +659,23 @@ and the repository is in `repoWarnings`.
       "totals": { "plannedSp": 8, "doneSp": null, "notPlannedDoneSp": 0 }
     }
   ],
+  "trends": {
+    "sprints": [
+      {
+        "sprint": 3,
+        "name": "Sprint 3 · api",
+        "closedOn": "2026-11-01",
+        "figures": {
+          "doneSp": 8,
+          "notPlannedDoneSp": 2,
+          "notPlannedShare": 0.25,
+          "estimateGap": { "estimatedSp": 10, "revisedSp": 12, "ratio": 0.2 },
+          "incomplete": false
+        }
+      }
+    ],
+    "warnings": []
+  },
   "activeSprint": 4,
   "warnings": [],
   "repoWarnings": []
@@ -720,7 +744,7 @@ way.
   ],
   "totalPlannedSp": 3,
   "capacity": {
-    "sprints": [{ "sprint": 4, "closedOn": "2026-11-16", "plannedDoneSp": 5, "notPlannedDoneSp": 1 }],
+    "sprints": [{ "sprint": 4, "closedOn": "2026-11-16", "plannedDoneSp": 5, … }],
     "warnings": []
   },
   "warnings": [
@@ -1107,12 +1131,29 @@ Refusals: those of `GET /api/sprints/:number/report`, and 400 `invalid-request` 
 ### `GET /api/capacity`
 
 Done SP of the last 4 closed sprints (fewer when fewer exist), most recent first, planned and Not
-planned apart. Read from the closing comments, or from the milestone summary, with a warning, when a
-comment is missing.
+planned apart, with in `figures` the velocity (`doneSp`), the Not planned share and the estimate gap (see
+[forge-conventions.md](forge-conventions.md#capacity-expected-status-meeting-report)). Read from the
+closing comments, or from the milestone summary, with a warning, when a comment is missing.
+`figures` is null when no closing value of the sprint can be read: both sums are then 0, although
+what was done is unknown.
 
 ```json
 {
-  "sprints": [{ "sprint": 4, "closedOn": "2026-11-16", "plannedDoneSp": 5, "notPlannedDoneSp": 1 }],
+  "sprints": [
+    {
+      "sprint": 4,
+      "closedOn": "2026-11-16",
+      "plannedDoneSp": 6,
+      "notPlannedDoneSp": 2,
+      "figures": {
+        "doneSp": 8,
+        "notPlannedDoneSp": 2,
+        "notPlannedShare": 0.25,
+        "estimateGap": { "estimatedSp": 10, "revisedSp": 12, "ratio": 0.2 },
+        "incomplete": false
+      }
+    }
+  ],
   "warnings": []
 }
 ```

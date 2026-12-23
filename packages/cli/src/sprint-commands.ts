@@ -1,5 +1,6 @@
 import { Option, type Command } from 'commander';
 import {
+  CAPACITY_HISTORY_LENGTH,
   STATUSES,
   formatReportForConfluence,
   refuse,
@@ -200,13 +201,24 @@ export function registerSprintCommands(program: Command, context: CommandContext
   command(
     sprint,
     'capacity',
-    'Done SP of the last closed sprints, planned and Not planned apart',
-  ).action(async (options: JsonOption) => {
-    const svc = await getServices();
-    const output = await svc.sprints.capacityHistory();
-    emit(options, output, formatCapacity(output));
-    if (options.json !== true) runtime.stderr(sprintWarnings(output.warnings));
-  });
+    'Done SP, Not planned share and estimate gap of the last closed sprints',
+  )
+    .option(
+      '--last <count>',
+      `how many closed sprints to read (default: ${String(CAPACITY_HISTORY_LENGTH)})`,
+    )
+    .addHelpText(
+      'after',
+      '\nEstimated and revised SP leave out the Abandoned tasks and those without an estimate at start.',
+    )
+    .action(async (options: JsonOption & { readonly last?: string }) => {
+      const length =
+        options.last === undefined ? undefined : parsePositive(options.last, 'The --last value');
+      const svc = await getServices();
+      const output = await svc.sprints.capacityHistory(length);
+      emit(options, output, formatCapacity(output));
+      if (options.json !== true) runtime.stderr(sprintWarnings(output.warnings));
+    });
 
   command(
     sprint,
@@ -255,9 +267,13 @@ function sprintNotFound(sprint: number) {
 
 /** A sprint number argument: a positive integer. */
 function parseSprintNumber(text: string): number {
+  return parsePositive(text, 'A sprint number');
+}
+
+function parsePositive(text: string, subject: string): number {
   const value = Number(text);
   if (!/^\s*[1-9]\d*\s*$/.test(text) || !Number.isSafeInteger(value)) {
-    throw new UsageError('usage', `A sprint number is a positive integer, not "${text}".`);
+    throw new UsageError('usage', `${subject} is a positive integer, not "${text}".`);
   }
   return value;
 }

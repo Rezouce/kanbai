@@ -58,7 +58,8 @@ export function formatSprintBoard(output: SprintShowOutput): string {
 
 function capacityLine(capacity: SprintCapacityOutput): string {
   const values = capacity.sprints.map(
-    (sprint) => `sprint ${String(sprint.sprint)}: ${formatSp(sprint.plannedDoneSp)}`,
+    (sprint) =>
+      `sprint ${String(sprint.sprint)}: ${sprint.figures === null ? 'unknown, counted as ' : ''}${formatSp(sprint.plannedDoneSp)}`,
   );
   const average =
     capacity.sprints.reduce((sum, sprint) => sum + sprint.plannedDoneSp, 0) /
@@ -66,14 +67,28 @@ function capacityLine(capacity: SprintCapacityOutput): string {
   return `Capacity: ${values.join(', ')} (average ${formatSp(Math.round(average * 100) / 100)}).`;
 }
 
+function formatPercent(ratio: number | null, signed = false): string {
+  if (ratio === null) return '-';
+  const percent = Math.round(ratio * 100);
+  return `${signed && percent > 0 ? '+' : ''}${String(percent)} %`;
+}
+
 export function formatCapacity(capacity: SprintCapacityOutput): string {
   if (capacity.sprints.length === 0) return 'No closed sprint yet.\n';
-  const rows = capacity.sprints.map((sprint) => [
-    `Sprint ${String(sprint.sprint)}`,
-    `closed ${sprint.closedOn ?? '-'}`,
-    `planned Done ${formatSp(sprint.plannedDoneSp)}`,
-    `Not planned Done ${formatSp(sprint.notPlannedDoneSp)}`,
-  ]);
+  const rows = capacity.sprints.map((sprint) => {
+    const { figures } = sprint;
+    const head = [`Sprint ${String(sprint.sprint)}`, `closed ${sprint.closedOn ?? '-'}`];
+    if (figures === null) return [...head, 'figures cannot be read'];
+    const { estimatedSp, revisedSp, ratio } = figures.estimateGap;
+    return [
+      ...head,
+      `planned Done ${formatSp(sprint.plannedDoneSp)}`,
+      `Not planned Done ${formatSp(sprint.notPlannedDoneSp)}`,
+      `total Done ${formatSp(figures.doneSp)} (${formatPercent(figures.notPlannedShare)} Not planned)`,
+      `estimated ${formatSp(estimatedSp)}, revised ${formatSp(revisedSp)} (${formatPercent(ratio, true)})`,
+      figures.incomplete ? 'incomplete' : '',
+    ];
+  });
   return table(rows) + capacityLine(capacity) + '\n';
 }
 

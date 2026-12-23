@@ -6,6 +6,7 @@ import {
   createFileUserConfigStore,
   createKanbaiServices,
   formatIssueBody,
+  formatMilestoneDescription,
   ForgeError,
   type FakeForgeSeed,
 } from '@kanbai/core';
@@ -229,9 +230,97 @@ describe('kanbai sprint', () => {
 
     const capacity = await runJson<SprintCapacityOutput>(['sprint', 'capacity']);
     expect(capacity.sprints).toMatchObject([{ sprint: 1, plannedDoneSp: 4, notPlannedDoneSp: 0 }]);
-
+    expect(capacity.sprints[0]?.figures).toMatchObject({
+      doneSp: 4,
+      notPlannedShare: 0,
+      incomplete: false,
+    });
+    expect(await runJsonError(['sprint', 'capacity', '--last', '0'], 2)).toMatchObject({
+      code: 'usage',
+      message: expect.stringContaining('The --last value is a positive integer') as string,
+    });
+    expect((await run(['sprint', 'capacity', '--help'])).stdout).toContain(
+      'leave out the Abandoned tasks',
+    );
+    const text = (await run(['sprint', 'capacity'])).stdout;
+    expect(text).toContain('total Done 4 SP (0 % Not planned)');
+    expect(text).toMatch(/estimated 6 SP, revised 7 SP \(\+17 %\)/);
     const consistency = await runJson<SprintCheckOutput>(['sprint', 'check', '1']);
     expect(consistency.mismatches).toEqual([]);
+  });
+
+  it('reads as many closed sprints as --last asks, and tells the incomplete ones', async () => {
+    const values = {
+      planned: true,
+      statusAtStart: 'todo',
+      statusAtEnd: 'done',
+      estimatedSpAtStart: 2,
+      plannedSp: 2,
+      doneSp: 2,
+      remainingSp: 0,
+      revisedTotal: 2,
+    } as const;
+    const bySprint: Partial<Record<number, object>> = {
+      3: { estimatedSpAtStart: null, plannedSp: null, doneSp: 0, revisedTotal: 0 },
+      5: { doneSp: 13, revisedTotal: 13 },
+    };
+    const closedByHand = 4;
+    const milestones = [1, 2, 3, 4, 5].map((sprint) => ({
+      title: `Sprint ${String(sprint)}`,
+      state: 'closed' as const,
+      description:
+        sprint === closedByHand
+          ? ''
+          : formatMilestoneDescription({
+              startedOn: '2026-10-01',
+              closedOn: '2026-10-15',
+              summary: {
+                sprint,
+                rows: [{ issue: sprint, title: 'Old', ...values, ...bySprint[sprint] }],
+              },
+            }),
+    }));
+    const closed = (number: number, milestone: string) => ({
+      number,
+      title: 'Old',
+      body: BODY,
+      state: 'closed' as const,
+      milestone,
+    });
+    const taskWithoutClosingValues = closed(6, 'Sprint 5');
+    forge = createFakeForge({
+      repos: [
+        {
+          path: 'acme/api',
+          files: { '.kanbai.yaml': RULES_YAML },
+          milestones,
+          issues: [
+            ...[1, 2, 3, 4, 5].map((number) => closed(number, `Sprint ${String(number)}`)),
+            taskWithoutClosingValues,
+          ],
+        },
+      ],
+    });
+    const numbers = async (...argv: string[]) =>
+      (await runJson<SprintCapacityOutput>(['sprint', 'capacity', ...argv])).sprints.map(
+        ({ sprint }) => sprint,
+      );
+    expect(await numbers()).toEqual([5, 4, 3, 2]);
+    expect(await numbers('--last', '2')).toEqual([5, 4]);
+    expect(await numbers('--last', '8')).toEqual([5, 4, 3, 2, 1]);
+
+    const { stdout, stderr } = await run(['sprint', 'capacity']);
+    expect(stderr).toContain('acme/api#6');
+    const lines = stdout.split('\n');
+    expect(lines[0]).toMatch(/^Sprint 5 .*total Done 13 SP.* incomplete$/);
+    expect(lines[1]).toMatch(/^Sprint 4 .*figures cannot be read$/);
+    expect(lines[2]).toContain('estimated 0 SP, revised 0 SP (-)');
+    expect(lines[2]?.indexOf('estimated')).toBe(lines[0]?.indexOf('estimated'));
+    expect(lines[2]).toMatch(/^Sprint 3 .*total Done 0 SP \(- Not planned\)/);
+    expect(lines[2]).not.toContain('incomplete');
+    expect(lines[4]).toBe(
+      'Capacity: sprint 5: 13 SP, sprint 4: unknown, counted as 0 SP, sprint 3: 0 SP, sprint 2: 2 SP (average 3.75 SP).',
+    );
   });
 
   it('adds a task that is not Ready: here a feature without its Definition of Done', async () => {

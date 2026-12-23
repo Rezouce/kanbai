@@ -376,11 +376,34 @@ closed sprint, the hours are those confirmed or corrected at closing. The hours 
 worked are not stored: the web sprint report asks for them to spread them over repositories and
 types. Refused with `sprint-not-found`, or `no-sprint` when there is none.
 
-### `kanbai sprint capacity`
+### `kanbai sprint capacity [--last <count>]`
 
 `SprintCapacityOutput` (`CapacityHistory`): `{ sprints: CapacitySprint[]; warnings: ReportWarning[] }`,
-the last 4 closed sprints of the user's team, most recent first, with the Done SP of the planned tasks (the capacity)
-and of the Not planned ones apart.
+the last 4 closed sprints of the user's team (`--last` for another number: each sprint more is read from the forge),
+most recent first. `figures` is what the trends of the Reports screen show for the sprint:
+
+```ts
+interface CapacitySprint {
+  sprint: number;
+  closedOn: string | null;
+  plannedDoneSp: number; // Done SP of the planned tasks: the capacity
+  notPlannedDoneSp: number; // Done SP of the Not planned tasks
+  figures: {
+    doneSp: number; // velocity: every task, planned or not
+    notPlannedDoneSp: number;
+    notPlannedShare: number | null; // notPlannedDoneSp / doneSp, 0 to 1; null when nothing was done
+    // Tasks with an estimate at start that did not end Abandoned. ratio: 0.2 for 20 % more than
+    // estimated; null when estimatedSp is 0.
+    estimateGap: { estimatedSp: number; revisedSp: number; ratio: number | null };
+    incomplete: boolean; // tasks may be missing from the sums: see warnings
+  } | null;
+}
+```
+
+`figures` is null when no closing value of the sprint can be read, as for a milestone closed by hand
+on the forge. `plannedDoneSp` and `notPlannedDoneSp` are then 0: what was done is unknown, not zero.
+
+A repository that cannot be read is an error (exit code 3), never a partial figure.
 
 ### `kanbai sprint check <number>`
 

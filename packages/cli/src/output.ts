@@ -190,7 +190,7 @@ export interface SprintQueueOutput {
 /** `kanbai sprint report`: the meeting report of a sprint. */
 export type SprintReportOutput = Omit<Extract<MeetingReportResult, { ok: true }>, 'ok'>;
 
-/** `kanbai sprint capacity`: Done SP of the last closed sprints. */
+/** `kanbai sprint capacity`: capacity, velocity, Not planned share and estimate gap of the last closed sprints. */
 export type SprintCapacityOutput = CapacityHistory;
 
 /** `kanbai sprint time`: the working hours spent during a sprint, per user and per repository and type. */

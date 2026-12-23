@@ -186,9 +186,18 @@ describe('DodEditor', () => {
         ['[x] The LOGIN works with SSO', '[ ] Docs are updated', '[x] Tests pass'],
       ],
       [
-        'comes back when a text is emptied then typed again',
-        ['- \n- Docs updated\n- Tests pass', '- Login works\n- Docs updated\n- Tests pass'],
-        ['[x] Login works', '[ ] Docs updated', '[x] Tests pass'],
+        'stays on a criterion completed with many words, or with a typo fixed',
+        ['- Loggin works with SSO on GitHub and GitLab\n- Docs updated\n- Tests pas'],
+        ['[x] Loggin works with SSO on GitHub and GitLab', '[ ] Docs updated', '[x] Tests pas'],
+      ],
+      [
+        'goes to the closest of two new wordings',
+        ['- Login works or does it, on GitHub and GitLab\n- Login works fine\n- Tests pass'],
+        [
+          '[ ] Login works or does it, on GitHub and GitLab',
+          '[x] Login works fine',
+          '[x] Tests pass',
+        ],
       ],
       [
         'comes back when a deletion is undone',
@@ -228,6 +237,11 @@ describe('DodEditor', () => {
         ['[x] Login works', '[ ] Docs updated', '[ ] Changelog'],
       ],
       [
+        'does not go to another criterion with some letters in common',
+        ['- Logs written\n- Docs updated\n- Tests pass'],
+        ['[ ] Logs written', '[ ] Docs updated', '[x] Tests pass'],
+      ],
+      [
         'goes to the new wording, not to the new line pasted with it',
         ['- Changelog\n- Login works with SSO\n- Docs updated\n- Tests pass'],
         ['[ ] Changelog', '[x] Login works with SSO', '[ ] Docs updated', '[x] Tests pass'],
@@ -246,16 +260,47 @@ describe('DodEditor', () => {
       expect(await typeInMarkdown(OPENED, ...texts)).toEqual(expected);
     });
 
-    it('stays with the nearest one of two criteria with the same text', async () => {
-      const opened: [string, boolean][] = [
-        ['Tests pass', false],
-        ['Tests pass', true],
-      ];
-      expect(await typeInMarkdown(opened, '- All tests pass\n- Tests pass')).toEqual([
-        '[ ] All tests pass',
-        '[x] Tests pass',
-      ]);
-    });
+    it.each<[string, string, string[]]>([
+      [
+        'the first one reworded',
+        '- API\n- All tests pass\n- Web\n- Tests pass',
+        ['[ ] API', '[x] All tests pass', '[ ] Web', '[ ] Tests pass'],
+      ],
+      [
+        'the last one reworded',
+        '- API\n- Tests pass\n- Web\n- All tests pass',
+        ['[ ] API', '[x] Tests pass', '[ ] Web', '[ ] All tests pass'],
+      ],
+      [
+        'lines added above',
+        '- General\n- Docs\n- API\n- Tests pass\n- Web\n- Tests pass',
+        ['[ ] General', '[ ] Docs', '[ ] API', '[x] Tests pass', '[ ] Web', '[ ] Tests pass'],
+      ],
+      [
+        'lines added above and below',
+        '- General\n- Docs\n- API\n- Tests pass\n- Web\n- Tests pass\n- Changelog',
+        [
+          '[ ] General',
+          '[ ] Docs',
+          '[ ] API',
+          '[x] Tests pass',
+          '[ ] Web',
+          '[ ] Tests pass',
+          '[ ] Changelog',
+        ],
+      ],
+    ])(
+      'stays on the right one of two criteria with the same text: %s',
+      async (_, text, expected) => {
+        const opened: [string, boolean][] = [
+          ['API', false],
+          ['Tests pass', true],
+          ['Web', false],
+          ['Tests pass', false],
+        ];
+        expect(await typeInMarkdown(opened, text)).toEqual(expected);
+      },
+    );
 
     it('forgets a checked criterion removed from the list before the mode opens again', async () => {
       const { wrapper, state } = mountDod(criteria(...OPENED));
@@ -286,6 +331,7 @@ describe('DodEditor', () => {
     expect(preview.find('input').exists()).toBe(false);
     wrapper.unmount();
   });
+
   it('follows a value replaced by the parent while editing as Markdown', async () => {
     const { wrapper, state } = mountDod(criteria(['A', false]));
     await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');

@@ -58,8 +58,9 @@ front only when the CLI answers `ambiguous-repo`.
 
 4. **Work.** Make the change on a branch of the repository, with its tests.
 
-5. **Verify every criterion** of the Definition of Done, one by one. When some are not
-   met, say which ones and why in a comment on the task and in your final answer to the user. Do not tick them on the forge: KanbAI does not use the checkboxes.
+5. **Verify every criterion** of the Definition of Done, one by one. When some are not met, say
+   which ones and why in a comment on the task and in your final answer to the user. Do not tick
+   them on the forge: KanbAI does not use the checkboxes.
 
 6. **Report progress.**
 

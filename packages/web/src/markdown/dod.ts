@@ -64,37 +64,65 @@ export function parseDod(markdown: string): DodCriterion[] {
   return nonBlank(lines);
 }
 
-const REWORDING_THRESHOLD = 0.5;
-
 /**
  * Reads back a `formatDod` list edited as text. The list does not show which criteria are checked
- * on the forge, so each one gets that state from the criterion of `opened`, the list before the
- * edit, that has the same text or the closest wording. Any other one is new, and not checked.
+ * on the forge, so each one gets that state from the criterion of `before`, the list as it was
+ * opened, that it is the same as or a new wording of. Any other one is new, and not checked.
  */
-export function parseEditedDod(markdown: string, opened: readonly DodCriterion[]): DodCriterion[] {
+export function parseEditedDod(markdown: string, before: readonly DodCriterion[]): DodCriterion[] {
   const edited = parseDod(markdown);
-  const pairs = edited
-    .flatMap(({ text }, index) =>
-      opened.map((source, place) => ({
-        index,
-        source,
-        closeness: text === source.text.trim() ? Infinity : similarity(text, source.text),
-        distance: Math.abs(index - place),
-      })),
-    )
-    .filter(({ closeness }) => closeness > REWORDING_THRESHOLD)
-    .sort((a, b) =>
-      a.closeness === b.closeness ? a.distance - b.distance : b.closeness - a.closeness,
-    );
+  const opened = nonBlank(before).map(({ text, checked }) => ({ text: text.trim(), checked }));
+  const sources = new Map<number, number>();
+  const taken = new Set<number>();
+  const pair = (index: number, place: number): void => {
+    if (sources.has(index) || taken.has(place)) return;
+    sources.set(index, place);
+    taken.add(place);
+  };
+  const isSame = (index: number, place: number): boolean =>
+    edited[index] !== undefined && edited[index].text === opened[place]?.text;
 
-  const sources = new Map<number, DodCriterion>();
-  const taken = new Set<DodCriterion>();
-  for (const { index, source } of pairs) {
-    if (sources.has(index) || taken.has(source)) continue;
-    sources.set(index, source);
-    taken.add(source);
-  }
-  return edited.map(({ text }, index) => ({ text, checked: sources.get(index)?.checked ?? false }));
+  const pairUnchangedEnds = (): void => {
+    for (let i = 0; isSame(i, i); i++) pair(i, i);
+    for (let i = 1; isSame(edited.length - i, opened.length - i); i++) {
+      pair(edited.length - i, opened.length - i);
+    }
+  };
+
+  pairUnchangedEnds();
+  edited
+    .flatMap(({ text }, index) =>
+      opened.map((source, place) => ({ index, place, closeness: closeness(text, source.text) })),
+    )
+    .filter((candidate) => candidate.closeness > 0)
+    .sort((a, b) => b.closeness - a.closeness)
+    .forEach(({ index, place }) => pair(index, place));
+
+  return edited.map(({ text }, index) => ({
+    text,
+    checked: opened[sources.get(index) ?? -1]?.checked ?? false,
+  }));
+}
+
+/**
+ * How close two wordings of a criterion are, 0 for two different criteria: those that share less
+ * than half of the words of the shorter one. Words added to a criterion do not make it another one.
+ */
+function closeness(a: string, b: string): number {
+  if (a === b) return Number.MAX_VALUE;
+  const [shorter, longer] = [words(a), words(b)].sort((x, y) => x.length - y.length);
+  if (shorter === undefined || longer === undefined || shorter.length === 0) return 0;
+  const shared = shorter.filter((word) => longer.some((other) => isSameWord(word, other))).length;
+  return shared * 2 < shorter.length ? 0 : shared / shorter.length + similarity(a, b);
+}
+
+function words(text: string): string[] {
+  return [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+}
+
+/** The same word, or one with a typo fixed or another ending. */
+function isSameWord(a: string, b: string): boolean {
+  return a === b || similarity(a, b) > 0.6;
 }
 
 /** Share of the pairs of letters two texts have in common (Dice coefficient), case ignored. */
@@ -106,7 +134,7 @@ function similarity(a: string, b: string): number {
 }
 
 function letterPairs(text: string): Set<string> {
-  const letters = [...text.trim().toLowerCase()];
+  const letters = [...text.toLowerCase()];
   return new Set(letters.slice(1).map((letter, index) => `${letters[index]}${letter}`));
 }
 
